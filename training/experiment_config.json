@@ -1,0 +1,55 @@
+{
+  "run_name": "submission_fresh",
+  "seed": 42,
+  "data": {
+    "split_ratios": {
+      "train": 0.8,
+      "val": 0.1,
+      "test": 0.1
+    },
+    "fallback_group_size": 20,
+    "split_search_trials": 1500,
+    "split_penalties": {
+      "missing_train_class": 300,
+      "missing_eval_class": 10,
+      "image_ratio_error": 5
+    }
+  },
+  "initial_weights": "yolo26n.pt",
+  "train": {
+    "imgsz": 640,
+    "batch": 16,
+    "device": 0,
+    "workers": 2,
+    "amp": true,
+    "epochs": 120,
+    "patience": 18,
+    "close_mosaic": 10,
+    "optimizer": "AdamW",
+    "lr0": 0.001,
+    "lrf": 0.01,
+    "cos_lr": true,
+    "momentum": 0.9,
+    "weight_decay": 0.0005,
+    "warmup_epochs": 3,
+    "warmup_bias_lr": 0,
+    "deterministic": true,
+    "cache": false,
+    "save": true,
+    "plots": true
+  },
+  "overfit_check": {
+    "peak_window_radius": 2,
+    "tail_epochs": 5,
+    "min_train_loss_drop": 0.03,
+    "min_val_loss_increase": 0.05,
+    "min_val_map_drop": 0.02
+  },
+  "regularized_train": {
+    "weight_decay": 0.001,
+    "mosaic": 0.7,
+    "mixup": 0.1,
+    "scale": 0.6,
+    "patience": 12
+  }
+}

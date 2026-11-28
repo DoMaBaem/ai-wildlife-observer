@@ -1,0 +1,33 @@
+Parameter,Value,Description
+model,yolo26n.pt,COCO 사전학습 가중치
+epochs,120,최대 학습 epoch
+batch,16,배치 크기
+imgsz,640,입력 해상도
+optimizer,AdamW,옵티마이저
+lr0,0.001,기준 학습률
+lrf,0.01,최종 학습률 비율
+cos_lr,True,코사인 스케줄러 사용
+momentum,0.9,AdamW β1
+weight_decay,0.0005,가중치 감쇠 설정값
+warmup_epochs,3.0,웜업 길이
+warmup_bias_lr,0.0,bias 웜업 초기 학습률
+patience,18,조기 종료 대기 epoch
+amp,True,자동 혼합 정밀도
+close_mosaic,10,종료 전 mosaic 비활성화 epoch 수
+seed,42,난수 시드
+deterministic,True,결정적 학습 모드
+workers,2,데이터 로더 워커
+mosaic,1.0,mosaic 적용 확률
+mixup,0.0,mixup 적용 확률
+fliplr,0.5,좌우반전 확률
+scale,0.5,크기 증강 범위
+translate,0.1,위치 증강 범위
+box,7.5,박스 손실 가중치
+cls,0.5,분류 손실 가중치
+dfl,1.5,거리 회귀 손실 가중치
+scheduler,Cosine,스케줄러
+lr0 × lrf,1e-05,스케줄 이론상 하한
+epochs_completed,64,실제 완료 epoch
+gpu,Tesla T4,실행 환경
+ultralytics,8.4.215,실행 환경
+torch,2.14.1+cu130,실행 환경
