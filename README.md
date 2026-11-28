@@ -34,7 +34,7 @@ llama.cpp의 로컬 서버를 chat template 사용 설정으로 실행한 뒤 `-
 | --- | --- |
 | 카메라 영상 | `GET /video` · MJPEG |
 | 관측 기록 | `GET /api/observations?date=YYYY-MM-DD&species=Domestic%20Cat` |
-| 센서 이력 | `GET /api/sensors/history?period=live|day|week|month` |
+| 센서 이력 | `GET /api/sensors/history` · `period`에 `live`, `day`, `week`, `month` 중 하나 지정 |
 | 자연어 요청 | `POST /api/agent` · `{"message":"오늘 고양이가 몇 번 나왔어?"}` |
 | MQTT 제어와 상태 | `wildlife/cmd`, `wildlife/state` · QoS 1, 상태만 Retain |
 | MQTT 센서와 출현 | `wildlife/telemetry` · QoS 0, `wildlife/appearance` · QoS 1 |

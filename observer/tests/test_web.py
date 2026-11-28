@@ -25,7 +25,8 @@ class DashboardTest(unittest.TestCase):
                 page = client.get("/")
                 self.assertEqual(page.status_code, 200)
                 self.assertIn(b"/video", page.data)
-                self.assertEqual(client.get("/static/dashboard.js").status_code, 200)
+                with client.get("/static/dashboard.js") as script:
+                    self.assertEqual(script.status_code, 200)
                 video = client.get("/video", buffered=False)
                 try:
                     packet = next(iter(video.response))
