@@ -1,0 +1,39 @@
+description: Ultralytics YOLO26n model trained on /content/ena24_yolo26/dataset-4fcfaeed83de/data.yaml
+author: Ultralytics
+date: "2026-11-28T17:28:10.815969+00:00"
+version: "8.4.215"
+license: AGPL-3.0 License (https://ultralytics.com/license)
+docs: https://docs.ultralytics.com
+stride: 32
+task: detect
+head: Detect
+batch: 1
+imgsz:
+- 640
+- 640
+names:
+  0: Bird
+  1: Eastern Gray Squirrel
+  2: Eastern Chipmunk
+  3: Woodchuck
+  4: Wild Turkey
+  5: White_Tailed_Deer
+  6: Virginia Opossum
+  7: Eastern Cottontail
+  8: Striped Skunk
+  9: Red Fox
+  10: Eastern Fox Squirrel
+  11: Northern Raccoon
+  12: Grey Fox
+  13: Horse
+  14: Dog
+  15: American Crow
+  16: Chicken
+  17: Domestic Cat
+  18: Coyote
+  19: Bobcat
+  20: American Black Bear
+args:
+  quantize: null
+channels: 3
+end2end: false
