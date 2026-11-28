@@ -1,0 +1,16 @@
+{
+  "selected": "baseline",
+  "criterion": "peak validation mAP50-95",
+  "candidates": [
+    {
+      "run": "baseline",
+      "epochs": 64,
+      "best_val_epoch": 46,
+      "best_val_mAP50_95": 0.66949,
+      "train_loss_relative_change": -0.08365089692350591,
+      "val_loss_relative_change": -0.013083864577394633,
+      "val_mAP50_95_drop": 0.0013199999999999878,
+      "overfit_signal": false
+    }
+  ]
+}
