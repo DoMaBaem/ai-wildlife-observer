@@ -1,6 +1,51 @@
-# AI 기반 생태 관측 시스템 · 동물 검출 모델
+# AI 기반 생태 관측 시스템
 
-한성대학교 **모바일&스마트시스템** 미니프로젝트에서 사용한 동물 검출 모델이다. Raspberry Pi 4(2 GB)에 연결한 일반 카메라 영상에서 YOLO26n이 관심종의 위치를 검출하고, 시스템은 그 위치를 ByteTrack과 팬틸트 제어에 사용한다. 이 저장소에는 학습 노트북, 최종 가중치, 평가 결과, 라즈베리파이 배포용 NCNN 변환 코드가 들어 있다.
+한성대학교 **모바일&스마트시스템** 미니프로젝트다. Raspberry Pi 4(2 GB)에서 동물의 출현을 기록하고 관심종을 추적하는 시스템을 목표로 한다. 이 저장소에는 로컬에서 실행하는 관측 앱, 동물 검출 모델 학습 노트북, 최종 가중치, 평가 결과와 NCNN 변환 코드가 들어 있다.
+
+## 로컬에서 관측 앱 실행
+
+Python 3.11 이상을 사용한다. 저장소 루트에서 다음을 실행하고 브라우저에서 `http://127.0.0.1:8080`을 연다.
+
+```bash
+python -m pip install -r observer/requirements.txt
+python -m observer
+```
+
+- 모의 카메라, 센서, 서보와 함께 Flask 대시보드, SQLite 기록, 관심종 선택, 수동 이동, 자동 추적·가림·복귀, 센서 이력과 에이전트 함수 호출을 확인할 수 있다.
+- 고양이를 관심종으로 설정하고 자동 추적을 켜면 검출 박스와 추적 ID가 표시된다. 자동 추적을 꺼도 출현 기록을 누적한다. “오늘 고양이가 몇 번 나왔어?” 또는 “오늘 고양이가 나왔으면 다음에 나타날 때 알려줘”로 기록 조회와 조건부 알림을 시험할 수 있다.
+- 개발 데이터는 `observer-data/`에 저장한다. 별도의 측정이나 시연에는 `--data-dir`로 새 폴더를 지정한다. Chart.js와 브라우저의 Paho MQTT 라이브러리는 CDN에서 읽는다.
+
+### 동영상 파일에서 실제 검출·추적
+
+```bash
+python -m pip install -r observer/requirements-video.txt
+python -m observer --video-file example.mp4 --data-dir observer-data/video
+```
+
+기본 모델 경로는 `models/best_ncnn_model`이다. YOLO26n NCNN과 ByteTrack을 동영상 프레임에 적용하며 센서와 서보 출력은 모의 입력으로 유지한다.
+
+### MQTT 또는 Qwen 연결
+
+Mosquitto에 TCP 1883과 WebSocket 9001 리스너를 열고 `--mqtt`를 지정하면 Python과 브라우저에서 각각 Paho를 사용한다. 같은 컴퓨터에서 시험할 때는 `mosquitto -c observer/mosquitto.dev.conf`로 브로커를 시작한다.
+
+llama.cpp의 로컬 서버를 chat template 사용 설정으로 실행한 뒤 `--llama-url http://127.0.0.1:8081`을 지정하면 Qwen이 함수를 선택하고 Python이 인자를 검증해 실행한다. 모델 서버 없이 시연할 때는 대시보드에 **모의 에이전트**로 표시된다.
+
+| 용도 | 인터페이스 |
+| --- | --- |
+| 카메라 영상 | `GET /video` · MJPEG |
+| 관측 기록 | `GET /api/observations?date=YYYY-MM-DD&species=Domestic%20Cat` |
+| 센서 이력 | `GET /api/sensors/history?period=live|day|week|month` |
+| 자연어 요청 | `POST /api/agent` · `{"message":"오늘 고양이가 몇 번 나왔어?"}` |
+| MQTT 제어와 상태 | `wildlife/cmd`, `wildlife/state` · QoS 1, 상태만 Retain |
+| MQTT 센서와 출현 | `wildlife/telemetry` · QoS 0, `wildlife/appearance` · QoS 1 |
+
+라즈베리파이 통합 단계에서는 Picamera2, HTU21D, MCP3202, 버튼·LED, 실제 서보 출력을 연결한다. 서보 이동 한계와 복귀점은 장착 상태에서 보정하고, YOLO와 Qwen이 동시에 실행될 때의 메모리와 추적 지연을 실측한다.
+
+### 테스트
+
+```bash
+python -m unittest discover -s observer/tests -v
+```
 
 ## 검출 성능
 
@@ -11,7 +56,7 @@
 | 검증(VAL) | 885 | 923 | 88.40% | 82.76% | 88.98% | 67.03% |
 | 테스트(TEST) | 879 | 933 | 91.99% | 83.85% | 89.91% | 63.76% |
 
-[평가 원본 CSV](evaluation/final_metrics.csv) · [체크포인트 선택 기록](evaluation/selected_candidate.json) · [검증 지표 흐름](evaluation/wildlife_validation_metrics.png) · [학습·검증 손실 곡선](evaluation/wildlife_loss_curves.png)
+[평가 원본 CSV](evaluation/final_metrics.csv) · [체크포인트 선택 기록](evaluation/selected_candidate.json)
 
 ## 학습 재현
 

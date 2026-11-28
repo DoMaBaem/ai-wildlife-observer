@@ -1,0 +1,58 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+try:
+    from observer.web import create_app
+except ModuleNotFoundError as error:
+    if error.name != "flask":
+        raise
+    create_app = None
+
+from observer.runtime import DemoDevices, Observer
+from observer.store import Store
+
+
+@unittest.skipIf(create_app is None, "Install observer/requirements.txt to test the Flask app")
+class DashboardTest(unittest.TestCase):
+    def test_dashboard_http_simulation(self):
+        with TemporaryDirectory() as folder:
+            fixture = Path(__file__).resolve().parents[1] / "static" / "demo-scene.jpg"
+            observer = Observer(Store(Path(folder)), DemoDevices(fixture), frame_period=0.025)
+            observer.start()
+            try:
+                client = create_app(observer).test_client()
+                page = client.get("/")
+                self.assertEqual(page.status_code, 200)
+                self.assertIn(b"/video", page.data)
+                self.assertEqual(client.get("/static/dashboard.js").status_code, 200)
+                video = client.get("/video", buffered=False)
+                try:
+                    packet = next(iter(video.response))
+                    self.assertTrue(packet.startswith(b"--frame\r\nContent-Type: image/jpeg"))
+                    self.assertIn(b"\xff\xd8", packet)
+                finally:
+                    video.close()
+                body = {"request_id": "smoke", "action": "set_auto", "enabled": True}
+                state = client.post("/api/demo/command", json=body).get_json()
+                self.assertTrue(state["auto_enabled"])
+                self.assertEqual(state["applied_request_id"], "smoke")
+                response = client.post("/api/agent", json={"message": "오늘 고양이 몇 번 나왔어?"})
+                self.assertEqual(response.status_code, 200)
+                self.assertGreater(response.get_json()["calls"][0]["result"]["count"], 0)
+                row = client.get("/api/observations").get_json()["items"][0]
+                photo = client.get(row["image_url"])
+                self.assertEqual(photo.mimetype, "image/jpeg")
+                photo.close()
+                self.assertEqual(len(client.get("/api/sensors/history?period=week").get_json()["items"]), 12)
+                self.assertEqual(client.get("/api/sensors/history?period=hour").status_code, 400)
+            finally:
+                observer.stop()
+
+    def test_mqtt_mode_hides_demo_command_endpoint(self):
+        with TemporaryDirectory() as folder:
+            fixture = Path(__file__).resolve().parents[1] / "static" / "demo-scene.jpg"
+            observer = Observer(Store(Path(folder)), DemoDevices(fixture))
+            with create_app(observer, mqtt_ws_port=9001).test_client() as client:
+                self.assertIn(b'data-mqtt-port="9001"', client.get("/").data)
+                self.assertEqual(client.post("/api/demo/command", json={}).status_code, 404)

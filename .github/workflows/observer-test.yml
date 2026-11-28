@@ -1,0 +1,25 @@
+name: Observer tests
+
+on:
+  push:
+    paths:
+      - 'observer/**'
+      - '.github/workflows/observer-test.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  observer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install development runtime
+        run: python -m pip install -r observer/requirements.txt
+      - name: Test application and dashboard script
+        run: |
+          python -m unittest discover -s observer/tests -v
+          node --check observer/static/dashboard.js
