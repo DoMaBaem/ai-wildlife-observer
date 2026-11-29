@@ -131,7 +131,8 @@ _TARGET_ORDER = re.compile(
     rf"(?:{_TARGET_LIST}(?:을|를|은|는|도)?관심종(?:으로|로|에)?|"
     rf"관심종(?:을|으로|로|에)?{_TARGET_LIST}(?:을|를|으로|로|도)?|"
     rf"{_TARGET_LIST}(?:으로|로)관심종(?:을)?)"
-    r"(?:등록|설정|지정|선택|추가)(?:해)?(?:줘요?|주세요|주십시오|줄래요?)?"
+    r"(?:등록|설정|지정|선택|추가)(?:해)?"
+    r"(?:줘요?|주세요|주십시오|줄래요?|(?:줄|주실)수있(?:어요?|나(?:요)?|을까(?:요)?))?"
 )
 _PRIVATE_REQUEST = re.compile(
     r"개인정보|개인신상|주민등록|주민번호|여권번호|계좌번호|카드번호|전화번호|연락처|이메일주소|집주소|"
@@ -244,6 +245,8 @@ class ObservationAgent:
         ctx = _request_context(prompt)
         if isinstance(ctx, SpeciesClarification):
             return ctx.reply(prompt.strip())
+        if not ctx.target_requested and "관심종" in ctx.text and re.search(r"추가|등록|지정", ctx.text):
+            raise ValueError("YOLO 클래스명과 관심종 추가 요청을 함께 입력해 주세요.")
         if ctx.target_requested and self.set_target is None:
             raise AgentUnavailable("관심종 등록 기능을 사용할 수 없어요.")
         if not self.single_request.acquire(blocking=False):

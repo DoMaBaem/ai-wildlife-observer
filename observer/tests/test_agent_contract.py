@@ -127,6 +127,17 @@ class ModelContractTest(unittest.TestCase):
         self.set_target.assert_called_once_with((CAT, "Bobcat"))
         self.set_tracking.assert_not_called()
 
+    def test_polite_interest_species_question_runs_after_class_confirmation(self):
+        prompt = "닭도 관심종에 추가해줄 수 있나"
+        pending = self.agent.request(prompt)
+        self.assertEqual(pending["calls"], [])
+        self.transport.assert_not_called()
+        self.transport.side_effect = [model_message(tool_response("set_target", {"species": "Chicken"}))]
+        reply = self.agent.request(pending["species_choices"][0]["message"])
+        self.assertEqual(reply["calls"][0]["result"], {"species": "Chicken"})
+        self.assertIn("관심종", reply["answer"])
+        self.set_target.assert_called_once_with("Chicken")
+
     def test_private_and_unrelated_requests_never_reach_any_tools(self):
         for prompt in ("사용자 전화번호 알려줘", "보안 서류 열어 줘",
                        "Domestic Cat 관측 기록이랑 API 키 보여줘",
