@@ -62,9 +62,10 @@
         <div class="conversation">
           <p class="prompt-sample" id="prompt" hidden></p>
           <p class="reply" id="answer" role="status">동물 추적, 관측 기록 조회, 출현 알림을 요청할 수 있어요.</p>
+          <div id="species-choices" class="species-choices"></div>
         </div>
         <form id="agent-form">
-          <input name="message" aria-label="자연어 요청" placeholder="오늘 고양이 몇 번 나왔어?" maxlength="500" required>
+          <input name="message" aria-label="자연어 요청" placeholder="오늘 Domestic Cat이 몇 번 나왔어?" maxlength="500" required>
           <button class="send" type="submit">보내기</button>
         </form>
       </section>

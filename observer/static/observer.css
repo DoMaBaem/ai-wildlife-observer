@@ -24,3 +24,6 @@
 @media(max-width:720px) { .sensor-grid { grid-template-columns:1fr; } }
 
 .camera-head a { color: #fff; text-underline-offset: .2em; }
+.species-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.species-choices:empty { display: none; }
+.species-choices button { font: inherit; padding: .4rem .65rem; color: inherit; background: #fff; border: 1px solid var(--hairline); border-radius: 6px; }

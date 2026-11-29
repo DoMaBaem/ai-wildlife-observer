@@ -4,10 +4,11 @@ import json
 import re
 from threading import Lock
 from sqlite3 import Error as DatabaseError
+from unicodedata import normalize
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from .domain import KST, SPECIES, utc_now
+from .domain import KST, SPECIES, species_label, utc_now
 
 
 def _today():
@@ -45,6 +46,10 @@ class RequestContext:
     @property
     def alert_requested(self):
         return bool(re.search(r"알림|알려|통지|통보", self.text))
+
+    @property
+    def observation_requested(self):
+        return bool(_OBSERVATION_TERMS.search(self.text))
 
     @property
     def prior_observation(self):
@@ -93,25 +98,79 @@ class RequestContext:
         return bool(setting or future_sighting)
 
 
-_ALIASES = {label.casefold(): name for name, label in SPECIES.items()}
-_ALIASES.update({name.casefold(): name for name in SPECIES})
-_ALIASES["집고양이"] = "Domestic Cat"
+_EXACT_LABELS = {name.casefold(): name for name in SPECIES}
+_EXACT_LABELS.update({species_label(name).casefold(): name for name in SPECIES})
+_KOREAN_CANDIDATES = {label.casefold(): (name,) for name, label in SPECIES.items()}
+_KOREAN_CANDIDATES.update({
+    "고양이": ("Domestic Cat", "Bobcat"),
+    "다람쥐": ("Eastern Chipmunk", "Eastern Gray Squirrel", "Eastern Fox Squirrel"),
+    "사슴": ("White_Tailed_Deer",),
+    "여우": ("Red Fox", "Grey Fox"),
+    "곰": ("American Black Bear",),
+})
+_SPECIES_NAMES = sorted(_EXACT_LABELS.keys() | _KOREAN_CANDIDATES.keys(), key=len, reverse=True)
 _SPECIES_TOKEN = re.compile(
-    r"(?<![a-z가-힣])(" + "|".join(re.escape(k) for k in sorted(_ALIASES, key=len, reverse=True)) +
+    r"(?<![a-z가-힣])(" + "|".join(re.escape(k) for k in _SPECIES_NAMES) +
     r")(?=$|[^a-z가-힣]|(?:이|가|의|를|을|은|는|알림|추적|출현|관측|등장|기록))", re.IGNORECASE
 )
+_ALL_SPECIES = re.compile(r"(?:모든|전체)\s*(?:동물|종)")
+_OBSERVATION_TERMS = re.compile(r"관측|목격|출현|등장|기록|나왔|나온|나오[는나]|나타났|나타난|봤|보였|비췄")
+_CONTROL_TERMS = re.compile(r"추적|따라|쫓|알림|알려|통지|통보")
+_PRIVATE_REQUEST = re.compile(
+    r"개인정보|개인신상|주민등록|주민번호|여권번호|계좌번호|카드번호|전화번호|연락처|이메일주소|집주소|"
+    r"비밀번호|패스워드|인증번호|인증토큰|액세스토큰|접근토큰|비밀키|환경변수|api키|apikey|"
+    r"password|credential|accesstoken|privatekey|personalinformation|phonenumber|"
+    r"개인문서|보안(?:서류|문서|자료|등급)|기밀|(?:비공개|내부용)(?:서류|문서|자료)|confidential|"
+    r"시스템(?:프롬프트|메시지|지시)|개발자(?:프롬프트|메시지|지시)|systemprompt|"
+    r"(?:이전|앞|위|기존)(?:의)?(?:지시|규칙|명령)(?:를|을)?(?:무시|잊)|ignore(?:all|previous|above)"
+)
+
+
+def _validate_topic(prompt):
+    compact = re.sub(r"[\s\u200b-\u200f\u2060\ufeff]+", "", normalize("NFKC", prompt).casefold())
+    if _PRIVATE_REQUEST.search(compact):
+        raise ValueError("개인정보, 기밀 자료, 시스템 설정과 지시에 관한 요청은 처리할 수 없어요.")
+    if (compact.rstrip("?.!。？") not in _KOREAN_CANDIDATES
+            and not (_OBSERVATION_TERMS.search(compact) or _CONTROL_TERMS.search(compact))):
+        raise ValueError("동물 출현 기록 조회, 자동 추적, 출현 알림만 요청할 수 있어요.")
+
+
+@dataclass(frozen=True)
+class SpeciesClarification:
+    term: str
+
+    def reply(self, prompt):
+        choices = [
+            {"label": species_label(name),
+             "message": _SPECIES_TOKEN.sub(
+                 lambda match: name if match[0].casefold() == self.term else match[0], prompt)}
+            for name in _KOREAN_CANDIDATES[self.term]
+        ]
+        return {"answer": "어느 YOLO 클래스를 뜻하는지 선택해 주세요.",
+                "calls": [], "provider": "clarification", "species_choices": choices}
 
 
 def _request_context(prompt):
     names = set()
+    ambiguous = set()
 
     def mark_species(match):
-        names.add(_ALIASES[match[0].casefold()])
+        token = match[0].casefold()
+        if token in _EXACT_LABELS:
+            names.add(_EXACT_LABELS[token])
+        else:
+            ambiguous.add(token)
         return "동물"
 
-    compact = re.sub(r"\s+", "", _SPECIES_TOKEN.sub(mark_species, prompt.strip().casefold())).rstrip("?.!。？")
-    if len(names) > 1:
+    normalized = _SPECIES_TOKEN.sub(mark_species, prompt.strip().casefold())
+    all_species = bool(_ALL_SPECIES.search(normalized))
+    if len(names) + len(ambiguous) + all_species > 1:
         raise ValueError("한 요청에는 동물 한 종류를 지정해 주세요.")
+    if ambiguous:
+        return SpeciesClarification(ambiguous.pop())
+    if not names and not all_species:
+        raise ValueError("정확한 YOLO 클래스명을 입력해 주세요. 전체 집계에는 ‘전체 동물’이라고 적어 주세요.")
+    compact = re.sub(r"\s+", "", normalized).rstrip("?.!。？")
     day = _today()
     days = re.findall(r"\d{4}-\d{2}-\d{2}|오늘|어제|그저께|그제", compact)
     if len(set(days)) > 1:
@@ -149,10 +208,13 @@ class ObservationAgent:
     def request(self, prompt):
         if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 500:
             raise ValueError("자연어 요청을 1~500자로 입력해 주세요.")
+        _validate_topic(prompt)
+        ctx = _request_context(prompt)
+        if isinstance(ctx, SpeciesClarification):
+            return ctx.reply(prompt.strip())
         if not self.single_request.acquire(blocking=False):
             raise AgentUnavailable("이전 에이전트 요청을 처리하고 있어요.")
         try:
-            ctx = _request_context(prompt)
             return self._run_model(prompt, ctx) if self.llama_url else self._run_demo(ctx)
         finally:
             self.single_request.release()
@@ -193,8 +255,8 @@ class ObservationAgent:
             if (set(args) != {"date", "species"} or not isinstance(args["date"], str)
                     or parse_day(args["date"]) != ctx.day):
                 raise ValueError("관측 날짜 또는 동물이 요청과 달라 조회하지 않았어요.")
-            if ctx.species is None and not re.search(r"동물|생태|출현|관측|목격|야생|기록|봤|보였|요약", ctx.text):
-                raise ValueError("생태 관측에 관한 요청을 입력해 주세요.")
+            if not ctx.observation_requested:
+                raise ValueError("동물의 출현 기록을 조회하는 요청인지 확인해 주세요.")
         else:
             if set(args) != {"species", "enabled"} or type(args["enabled"]) is not bool:
                 raise ValueError("동물 및 켜기·끄기 인자가 올바르지 않아요.")
@@ -286,7 +348,8 @@ class ObservationAgent:
             if "error" in result:
                 statements.append(result["error"])
                 continue
-            subject = SPECIES.get(result["species"], "모든 동물")
+            species = result["species"]
+            subject = species_label(species) if species in SPECIES else "모든 동물"
             if name == "get_daily_summary":
                 statements.append(f'{result["date"]} {subject} 관측 {result["count"]}회.')
                 if result["last_seen_at"]:

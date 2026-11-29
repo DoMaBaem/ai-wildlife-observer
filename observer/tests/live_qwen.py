@@ -13,7 +13,7 @@ from observer.web import create_app
 
 CAT = "Domestic Cat"
 AT = datetime(2026, 8, 4, 14, 30, tzinfo=KST)
-CONDITIONAL = "2026-08-04 고양이가 나왔으면 다음에 나타날 때 알려줘."
+CONDITIONAL = "2026-08-04 Domestic Cat이 나왔으면 다음에 나타날 때 알려줘."
 
 
 class LiveQwenTest(unittest.TestCase):
@@ -55,7 +55,7 @@ class LiveQwenTest(unittest.TestCase):
         self.record(CAT, 1)
         self.record(CAT, 2)
         self.record("Bird", 3)
-        calls = self.ask("2026-08-04 집고양이 출현 횟수를 조회해 줘.", ["get_daily_summary"])
+        calls = self.ask("2026-08-04 Domestic Cat 출현 횟수를 조회해 줘.", ["get_daily_summary"])
         self.check_summary(calls[0], 2)
         self.assertEqual(self.tracking, [])
         self.assertEqual(self.store.alerts(), [])
@@ -76,7 +76,7 @@ class LiveQwenTest(unittest.TestCase):
         self.assertEqual(self.tracking, [])
 
     def test_tracking_invokes_application_callback(self):
-        self.ask("고양이 추적을 켜 줘.", ["set_tracking"])
+        self.ask("Domestic Cat 추적을 켜 줘.", ["set_tracking"])
         self.assertEqual(self.tracking, [(CAT, True)])
         self.assertEqual(self.store.alerts(), [])
 

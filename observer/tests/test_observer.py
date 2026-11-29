@@ -76,7 +76,7 @@ class StoreTest(unittest.TestCase):
 
     def test_conditional_alert_requires_existing_observation(self):
         agent = ObservationAgent(self.store, lambda *_: None)
-        prompt = "2026-08-04 고양이가 나왔으면 다음에 나타날 때 알려줘"
+        prompt = "2026-08-04 Domestic Cat이 나왔으면 다음에 나타날 때 알려줘"
         reply = agent.request(prompt)
         self.assertEqual([call["name"] for call in reply["calls"]], ["get_daily_summary"])
         self.assertEqual(self.store.alerts(), [])

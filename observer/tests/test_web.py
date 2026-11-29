@@ -25,6 +25,7 @@ class DashboardTest(unittest.TestCase):
                 page = client.get("/")
                 self.assertEqual(page.status_code, 200)
                 self.assertIn(b"/video", page.data)
+                self.assertEqual(page.data.decode().count('<option value="Domestic Cat">집고양이 (Domestic Cat)</option>'), 2)
                 self.assertIn(b'src="/video?view=detections"', client.get("/?view=detections").data)
                 self.assertFalse(observer.control.enabled)
                 with client.get("/video?view=detections", buffered=False) as annotated:
@@ -43,7 +44,7 @@ class DashboardTest(unittest.TestCase):
                 state = client.post("/api/demo/command", json=body).get_json()
                 self.assertTrue(state["auto_enabled"])
                 self.assertEqual(state["applied_request_id"], "smoke")
-                response = client.post("/api/agent", json={"message": "오늘 고양이 몇 번 나왔어?"})
+                response = client.post("/api/agent", json={"message": "오늘 Domestic Cat이 몇 번 나왔어?"})
                 self.assertEqual(response.status_code, 200)
                 self.assertGreater(response.get_json()["calls"][0]["result"]["count"], 0)
                 row = client.get("/api/observations").get_json()["items"][0]

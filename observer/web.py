@@ -2,7 +2,7 @@ from flask import Flask, Response, jsonify, render_template, request, send_from_
 from time import monotonic
 
 from .agent import AgentUnavailable, ObservationAgent, parse_day
-from .domain import KST, SPECIES, utc_now
+from .domain import KST, SPECIES, species_label, utc_now
 
 
 def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모의 입력", pi=False):
@@ -20,7 +20,8 @@ def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모
 
     @app.get("/")
     def dashboard():
-        return render_template("dashboard.html", species=SPECIES, mqtt_ws_port=mqtt_ws_port,
+        labels = {name: species_label(name) for name in SPECIES}
+        return render_template("dashboard.html", species=labels, mqtt_ws_port=mqtt_ws_port,
                                camera_label=camera_label, pi=pi,
                                agent_provider="Qwen" if llama_url else "모의 에이전트")
 

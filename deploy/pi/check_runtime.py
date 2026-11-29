@@ -151,7 +151,7 @@ def run(args, report):
     species = "Domestic Cat"
     query = urlencode({"date": date, "species": species})
     expected = len(get_json(base + "/api/observations?" + query)["items"])
-    prompt = f"{date} 집고양이 출현 횟수를 조회해 줘."
+    prompt = f"{date} {species} 출현 횟수를 조회해 줘."
     samples = report["performance_during_request"] = []
     with ThreadPoolExecutor(max_workers=1) as pool:
         response = pool.submit(get_json, base + "/api/agent", message=prompt, timeout=args.agent_timeout)

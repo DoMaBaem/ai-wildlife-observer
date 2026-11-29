@@ -317,17 +317,32 @@ for (const button of all("[data-period]")) {
 }
 find("#agent-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const input = event.currentTarget.elements.message;
-  const button = event.currentTarget.querySelector("button");
+  const form = event.currentTarget;
+  const input = form.elements.message;
+  const button = form.querySelector("button");
+  const choices = find("#species-choices");
   const answer = find("#answer");
-  find("#prompt").textContent = input.value.trim();
+  const message = input.value.trim();
+  find("#prompt").textContent = message;
   find("#prompt").hidden = false;
+  choices.replaceChildren();
   answer.textContent = "요청 처리 중…";
   button.disabled = true;
   try {
-    const result = await request("/api/agent", {message: input.value});
+    const result = await request("/api/agent", {message});
     answer.textContent = result.answer;
     input.value = "";
+    for (const choice of result.species_choices ?? []) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.textContent = choice.label;
+      option.addEventListener("click", () => {
+        input.value = choice.message;
+        form.requestSubmit();
+      });
+      choices.append(option);
+    }
+    choices.firstElementChild?.focus();
   } catch (error) {
     answer.textContent = error.message;
   } finally {

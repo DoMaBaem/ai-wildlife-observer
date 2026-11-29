@@ -13,7 +13,7 @@ from check_runtime import get_json, require
 
 KST = timezone(timedelta(hours=9))
 CAT = "Domestic Cat"
-CONDITIONAL = "오늘 고양이가 나왔으면 다음에 나타날 때 알려줘"
+CONDITIONAL = "오늘 Domestic Cat이 나왔으면 다음에 나타날 때 알려줘"
 
 
 def snapshot(db, day):
@@ -38,7 +38,7 @@ def check(stage, db, base, report):
         require(before["count"] == 0 and not before["alert_enabled"], "첫 출현 전 조건을 확인하세요.")
     else:
         require(before["count"] > 0, "장면 ② 실제 출현이 아직 기록되지 않았습니다.")
-    message = "오늘 고양이가 몇 번 나왔어?" if stage == "summary" else CONDITIONAL
+    message = "오늘 Domestic Cat이 몇 번 나왔어?" if stage == "summary" else CONDITIONAL
     report["message"] = message
     result = report["api"] = get_json(base + "/api/agent", message=message, timeout=360)
     after = report["sqlite_after"] = snapshot(db, day)
