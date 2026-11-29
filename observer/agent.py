@@ -49,7 +49,7 @@ class RequestContext:
 
     @property
     def alert_requested(self):
-        return bool(re.search(r"알림|알려|통지|통보", self.text))
+        return bool(re.search(_APPEARANCE_TERMS, self.text))
 
     @property
     def observation_requested(self):
@@ -112,14 +112,14 @@ class RequestContext:
         if wants_on == wants_off or enabled != wants_on:
             raise ValueError("요청한 켜기·끄기 설정을 확인해 주세요.")
         if not self.alert_requested or re.search(r"추적|따라|쫓", scope):
-            raise ValueError("출현 알림을 변경하는 요청인지 확인해 주세요.")
+            raise ValueError("출현 표시를 변경하는 요청인지 확인해 주세요.")
         if not self.direct_alert() and not (enabled and self.prior_observation):
-            raise ValueError("알림의 조건을 확인할 수 없어요. 동물과 조건을 명확하게 입력해 주세요.")
+            raise ValueError("출현 표시 조건을 확인할 수 없어요. 동물과 조건을 명확하게 입력해 주세요.")
 
     def direct_alert(self):
         # Unconditional alert writes require the *whole* request to authorize one action.
         setting = re.fullmatch(
-            r"동물(?:의|은|는)?(?:출현|등장)?알림(?:을|를)?"
+            r"동물(?:의|은|는)?(?:(?:출현|등장)?알림|(?:출현|등장)표시)(?:을|를)?"
             r"(?:켜|꺼|끄기|해제|중지|중단|비활성화|활성화|설정|등록|시작)(?:해)?"
             r"(?:줘요?|주세요|주십시오|줄래요?|줄수있어|줄수있나요)?", self.text)
         future_sighting = re.fullmatch(
@@ -149,7 +149,8 @@ _SPECIES_TOKEN = re.compile(
 )
 _ALL_SPECIES = re.compile(r"(?:모든|전체)\s*(?:동물|종)")
 _OBSERVATION_TERMS = re.compile(r"관측|목격|출현|등장|기록|나왔|나온|나오[는나]|나타났|나타난|봤|보였|비췄")
-_CONTROL_TERMS = re.compile(r"관심종|추적|따라|쫓|알림|알려|통지|통보")
+_APPEARANCE_TERMS = r"알림|알려|통지|통보|(?:출현|등장)표시"
+_CONTROL_TERMS = re.compile(rf"관심종|추적|따라|쫓|{_APPEARANCE_TERMS}")
 _TARGET_LIST = r"동물(?:(?:이랑|하고|와|과|랑|및|,|·|/|&|and)동물)*"
 _POLITE_REQUEST = r"(?:줘요?|주세요|주십시오|줄래요?|달라(?:니까|고)?요?|(?:줄|주실)수있(?:어요?|나(?:요)?|을까(?:요)?))"
 _TARGET_POLITE = rf"{_POLITE_REQUEST}?"
@@ -214,7 +215,7 @@ def _validate_topic(prompt):
         normalized_names = _SPECIES_TOKEN.sub("동물", " ".join(prompt.casefold().split()))
         normalized_names = normalized_names.replace(" ", "").rstrip("?.!。？")
         if _interest_change_order(normalized_names) is None:
-            raise ValueError("관심종 등록, 동물 출현 기록 조회, 자동 추적, 출현 알림만 요청할 수 있어요.")
+            raise ValueError("관심종 등록, 동물 출현 기록 조회, 자동 추적, 출현 표시 설정만 요청할 수 있어요.")
 
 
 @dataclass(frozen=True)
@@ -332,7 +333,7 @@ def _schemas(ctx):
         return [_tool("set_tracking", tracking_description,
                       {**switch, "enabled": {"type": "boolean", "enum": [tracking_enabled]}})]
     tracking = _tool("set_tracking", "관심종 자동 추적을 켜거나 끈다.", switch)
-    alert = _tool("set_alert", "다음 출현 알림을 켜거나 끈다.", switch)
+    alert = _tool("set_alert", "대시보드의 출현 표시를 켜거나 끈다.", switch)
     if ctx.direct_alert():
         return [alert]
     if ctx.observation_requested and not (ctx.tracking_requested or ctx.alert_requested):
@@ -497,7 +498,7 @@ class ObservationAgent:
         elif "get_daily_summary" in offered:
             system += f" 조회일은 {ctx.day.isoformat()}(한국 시간)이다."
             if conditional:
-                system += " 조건부 알림은 먼저 실제 출현 기록을 조회한다."
+                system += " 조건부 출현 표시는 먼저 실제 출현 기록을 조회한다."
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
         calls = []
         explicit_control = ctx.target_requested or ctx.stops_and_removes_interest or ctx.tracking_enabled is not None
@@ -509,7 +510,7 @@ class ObservationAgent:
             return self._reply(calls, "qwen")
         ctx.validate_switch("set_alert", True)
         if name not in {"get_daily_summary", "set_alert"}:
-            raise ValueError("조건부 알림을 위한 함수가 선택되지 않았어요.")
+            raise ValueError("조건부 출현 표시를 위한 함수가 선택되지 않았어요.")
         if name == "set_alert":
             self._check_args(ctx, name, args)
         # When the model proposes a premature write, resolve the prerequisite in SQLite first.
@@ -518,15 +519,15 @@ class ObservationAgent:
         if record["count"] == 0:
             return self._reply(calls, "qwen")
         feedback = record if name == "get_daily_summary" else {"applied": False, "verified_observation": record}
-        messages[0] = {"role": "system", "content": "실제 관측이 확인됐다. 해당 종의 다음 출현 알림을 켠다."}
+        messages[0] = {"role": "system", "content": "실제 관측이 확인됐다. 해당 종의 대시보드 출현 표시를 켠다."}
         messages.append({"role": "assistant", "content": "", "tool_calls": [first]})
         messages.append({"role": "tool", "tool_call_id": first["id"], "content": json.dumps(feedback, ensure_ascii=False)})
-        alert = _tool("set_alert", "확인된 대상 종의 다음 출현 알림을 켠다.",
+        alert = _tool("set_alert", "확인된 종의 대시보드 출현 표시를 켠다.",
                       {"species": {"type": "string", "enum": [ctx.species]},
                        "enabled": {"type": "boolean", "enum": [True]}})
         _, name, args = self._select(messages, [alert], tool_choice="required")
         if name != "set_alert" or args.get("enabled") is not True:
-            raise ValueError("관측 조건은 충족했지만 올바른 알림 설정이 선택되지 않았어요.")
+            raise ValueError("관측 조건은 충족했지만 올바른 출현 표시 설정이 선택되지 않았어요.")
         self._execute(ctx, calls, name, args)
         return self._reply(calls, "qwen")
 
@@ -607,7 +608,7 @@ class ObservationAgent:
                 else:
                     statements.append(f"자동 추적을 멈췄어요. 관심종에 {subject}이 없어요.")
             else:
-                action = "자동 추적" if name == "set_tracking" else "출현 알림"
+                action = "자동 추적을" if name == "set_tracking" else "출현 표시를"
                 state = "켰어요" if result["enabled"] else "껐어요"
-                statements.append(f"{subject} {action}을 {state}.")
+                statements.append(f"{subject} {action} {state}.")
         return {"answer": " ".join(dict.fromkeys(statements)), "calls": calls, "provider": provider}

@@ -54,9 +54,9 @@ def check(stage, db, base, report):
     require(calls[0]["arguments"].get("species") == CAT and
             calls[0]["arguments"].get("date") in (day.isoformat(), "today"), "조회 인자가 다릅니다.")
     if stage == "after":
-        require(calls[1]["arguments"] == {"species": CAT, "enabled": True}, "알림 인자가 다릅니다.")
+        require(calls[1]["arguments"] == {"species": CAT, "enabled": True}, "출현 표시 인자가 다릅니다.")
     require(after["alert_enabled"] == (True if stage == "after" else before["alert_enabled"]),
-            "DB 알림 설정이 예상과 다릅니다.")
+            "DB의 출현 표시 설정이 예상과 다릅니다.")
 
 
 def main():

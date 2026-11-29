@@ -232,7 +232,7 @@ class ModelContractTest(unittest.TestCase):
     def test_positive_summary_is_sent_to_real_protocol_before_alert(self):
         self.set_count(2)
         self.transport.side_effect = [model_message(summary()), model_message(enable())]
-        result = self.agent.request("오늘 Domestic Cat 출현 기록이 있을 때만 알림 켜줘")
+        result = self.agent.request("오늘 Domestic Cat 출현 기록이 있을 때만 출현 표시를 켜 줘")
         self.assertEqual([s["name"] for s in result["calls"]], ["get_daily_summary", "set_alert"])
         self.assertIn("관측 2회", result["answer"])
         self.store.set_alert.assert_called_once_with(CAT, True)
@@ -250,6 +250,15 @@ class ModelContractTest(unittest.TestCase):
         permitted = second["tools"][0]["function"]["parameters"]["properties"]
         self.assertEqual(permitted["species"]["enum"], [CAT])
         self.assertEqual(permitted["enabled"]["enum"], [True])
+
+    def test_appearance_display_wording_controls_the_existing_rule(self):
+        self.transport.side_effect = [model_message(enable()), model_message(enable(active=False))]
+        for verb, enabled, reply in (("켜", True, "켰어요"), ("꺼", False, "껐어요")):
+            with self.subTest(verb=verb):
+                result = self.agent.request(f"Domestic Cat 출현 표시를 {verb} 줘")
+                self.assertEqual([call["name"] for call in result["calls"]], ["set_alert"])
+                self.assertIn(f"출현 표시를 {reply}", result["answer"])
+                self.store.set_alert.assert_called_with(CAT, enabled)
 
     def test_date_bound_scoped_read_only_and_explicit_controls(self):
         self.transport.side_effect = [model_message(summary(DAY.isoformat())), model_message(enable("set_tracking")),
