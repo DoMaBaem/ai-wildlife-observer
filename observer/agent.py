@@ -44,6 +44,7 @@ class RequestContext:
     day: date
     interest_species: tuple[str, ...] = ()
     remove_interest: bool = False
+    question: bool = False
 
     @property
     def alert_requested(self):
@@ -52,6 +53,10 @@ class RequestContext:
     @property
     def observation_requested(self):
         return bool(_OBSERVATION_TERMS.search(self.text))
+
+    @property
+    def tracking_requested(self):
+        return bool(_TRACKING_TERMS.search(self.text))
 
     @property
     def target_requested(self):
@@ -64,6 +69,16 @@ class RequestContext:
         return "set_target" if len(self.interest_species) == 1 else "add_interest_species"
 
     @property
+    def tracking_enabled(self):
+        if self.species is None or (self.question and not _TRACKING_QUESTION_REQUEST.search(self.text)):
+            return None
+        if _START_TRACKING.fullmatch(self.text):
+            return True
+        if _STOP_TRACKING.fullmatch(self.text):
+            return False
+        return None
+
+    @property
     def prior_observation(self):
         # Only a positive, same-species observation is a supported write prerequisite.
         return bool(re.search(
@@ -74,6 +89,10 @@ class RequestContext:
     def validate_switch(self, name, enabled):
         if self.species is None:
             raise ValueError("설정을 변경할 동물을 하나 지정해 주세요.")
+        if name == "set_tracking":
+            if self.tracking_enabled is not enabled:
+                raise ValueError(_TRACKING_REQUEST_HELP)
+            return
         if re.search(r"없|않|아니|말고|하지마|지마|이상|이하|미만|초과|두번|세번|[0-9]+(?:번|회)", self.text):
             raise ValueError("해당 조건이나 부정 표현으로 장치 설정을 변경할 수 없어요.")
         scope = self.text
@@ -83,19 +102,10 @@ class RequestContext:
             wants_on = bool(re.search(r"켜|시작|등록", scope))
         if wants_on == wants_off or enabled != wants_on:
             raise ValueError("요청한 켜기·끄기 설정을 확인해 주세요.")
-        if name == "set_alert":
-            if not self.alert_requested or re.search(r"추적|따라|쫓", scope):
-                raise ValueError("출현 알림을 변경하는 요청인지 확인해 주세요.")
-            if not self.direct_alert() and not (enabled and self.prior_observation):
-                raise ValueError("알림의 조건을 확인할 수 없어요. 동물과 조건을 명확하게 입력해 주세요.")
-        else:
-            order = re.search(
-                r"(?:켜|꺼|시작해|해제해|중지해|중단해|따라가|따라다니|쫓아가|추적해|따라)"
-                r"(?:도록해|게해|게|보)?(?:줘요?|주세요|주십시오|줄래요?|줄수있어(?:요)?|줄수있나요|봐|라)?$",
-                scope)
-            if (not order or self.alert_requested or not re.search(r"추적|따라|쫓", scope)
-                    or re.search(r"으면|다면|경우|때만|때마다|있을때|일때|할때", scope)):
-                raise ValueError("관심종 자동 추적을 변경하는 요청인지 확인해 주세요.")
+        if not self.alert_requested or re.search(r"추적|따라|쫓", scope):
+            raise ValueError("출현 알림을 변경하는 요청인지 확인해 주세요.")
+        if not self.direct_alert() and not (enabled and self.prior_observation):
+            raise ValueError("알림의 조건을 확인할 수 없어요. 동물과 조건을 명확하게 입력해 주세요.")
 
     def direct_alert(self):
         # Unconditional alert writes require the *whole* request to authorize one action.
@@ -130,9 +140,25 @@ _ALL_SPECIES = re.compile(r"(?:모든|전체)\s*(?:동물|종)")
 _OBSERVATION_TERMS = re.compile(r"관측|목격|출현|등장|기록|나왔|나온|나오[는나]|나타났|나타난|봤|보였|비췄")
 _CONTROL_TERMS = re.compile(r"관심종|추적|따라|쫓|알림|알려|통지|통보")
 _TARGET_LIST = r"동물(?:(?:이랑|하고|와|과|랑|및|,|·|/|&|and)동물)*"
-_TARGET_POLITE = r"(?:줘요?|주세요|주십시오|줄래요?|달라(?:니까|고)요?|(?:줄|주실)수있(?:어요?|나(?:요)?|을까(?:요)?))?"
+_POLITE_REQUEST = r"(?:줘요?|주세요|주십시오|줄래요?|달라(?:니까|고)?요?|(?:줄|주실)수있(?:어요?|나(?:요)?|을까(?:요)?))"
+_TARGET_POLITE = rf"{_POLITE_REQUEST}?"
 _TARGET_WISH = r"고싶(?:어(?:요)?|은데(?:요)?|습니다|다)"
 _TARGET_ENDING = rf"(?:(?:해)?{_TARGET_POLITE}|하{_TARGET_WISH})"
+_TRACKING_TERMS = re.compile(r"추적|따라|쫓")
+_TRACKING_REQUEST_HELP = "‘Domestic Cat을 추적해 줘’ 또는 ‘Domestic Cat 자동 추적을 꺼 줘’처럼 입력해 주세요."
+_TRACKING_QUESTION_REQUEST = re.compile(rf"{_POLITE_REQUEST}$")
+_TRACKING_SUBJECT = r"(?:이제|앞으로|지금부터|지금)?(?:카메라로)?동물(?:의|을|를|은|는|도)?(?:카메라로)?"
+_TRACKING_ACTION = r"(?:자동(?:으로)?)?추적"
+_TRACKING_POLITE = rf"(?:{_POLITE_REQUEST}|봐|라)?"
+_START_TRACKING = re.compile(
+    rf"{_TRACKING_SUBJECT}(?:{_TRACKING_ACTION}(?:해{_TRACKING_POLITE}|하{_TARGET_WISH}|"
+    rf"(?:을|를)?(?:켜{_TRACKING_POLITE}|켜{_TARGET_WISH}|(?:시작|활성화){_TARGET_ENDING}))|"
+    rf"(?:따라(?:가|다녀)?|쫓아가)(?:도록해|게해)?{_TRACKING_POLITE})"
+)
+_STOP_TRACKING = re.compile(
+    rf"{_TRACKING_SUBJECT}{_TRACKING_ACTION}(?:을|를)?"
+    rf"(?:꺼{_TRACKING_POLITE}|끄{_TARGET_WISH}|(?:해제|중지|중단|비활성화){_TARGET_ENDING})"
+)
 _TARGET_ORDER = re.compile(
     rf"(?:{_TARGET_LIST}(?:을|를|은|는|도)?관심종(?:으로|로|에)?|"
     rf"관심종(?:을|으로|로|에)?{_TARGET_LIST}(?:을|를|으로|로|도)?|"
@@ -220,7 +246,8 @@ def _request_context(prompt):
             day = parse_day(days[0])
         elif days[0] != "오늘":
             day -= timedelta(days=1 if days[0] == "어제" else 2)
-    return RequestContext(compact, next(iter(names), None), day)
+    return RequestContext(compact, next(iter(names), None), day,
+                          question=normalized.rstrip(".!。").endswith(("?", "？")))
 
 
 def _schemas(ctx):
@@ -239,14 +266,16 @@ def _schemas(ctx):
     if not ctx.species or (ctx.alert_requested and ctx.prior_observation):
         return [daily]
     switch = {"species": species, "enabled": {"type": "boolean"}}
+    tracking_enabled = ctx.tracking_enabled
+    if tracking_enabled is not None:
+        tracking_description = "관심종에 추가하고 자동 추적을 켠다." if tracking_enabled else "자동 추적을 끈다."
+        return [_tool("set_tracking", tracking_description,
+                      {**switch, "enabled": {"type": "boolean", "enum": [tracking_enabled]}})]
     tracking = _tool("set_tracking", "관심종 자동 추적을 켜거나 끈다.", switch)
     alert = _tool("set_alert", "다음 출현 알림을 켜거나 끈다.", switch)
     if ctx.direct_alert():
         return [alert]
-    mentions_tracking = re.search(r"추적|따라|쫓", ctx.text)
-    if mentions_tracking and not (ctx.alert_requested or ctx.observation_requested):
-        return [tracking]
-    if ctx.observation_requested and not (mentions_tracking or ctx.alert_requested):
+    if ctx.observation_requested and not (ctx.tracking_requested or ctx.alert_requested):
         return [daily]
     return [daily, tracking, alert]
 
@@ -273,6 +302,9 @@ class ObservationAgent:
             return ctx.reply(prompt.strip())
         if not ctx.target_requested and "관심종" in ctx.text and re.search(r"추가|등록|지정|지워|빼|삭제|제거|제외", ctx.text):
             raise ValueError("YOLO 클래스명과 관심종 추가 또는 제거 요청을 함께 입력해 주세요.")
+        if (not ctx.target_requested and ctx.tracking_requested and ctx.tracking_enabled is None
+                and not (ctx.observation_requested or ctx.alert_requested)):
+            raise ValueError(_TRACKING_REQUEST_HELP)
         if ctx.target_requested:
             change_interest = self.remove_interest_species if ctx.remove_interest else self.set_target
             if change_interest is None:
@@ -372,13 +404,16 @@ class ObservationAgent:
         system = "생태 관측 요청에 맞는 함수 하나를 호출한다. 모호하면 호출하지 않는다."
         if ctx.target_requested:
             system = "관심종 변경 함수를 한 번 호출한다. 지정된 모든 클래스명을 그대로 사용한다."
+        elif ctx.tracking_enabled is not None:
+            system = "지정된 종과 켜기·끄기 값으로 set_tracking을 한 번 호출한다."
         elif "get_daily_summary" in offered:
             system += f" 조회일은 {ctx.day.isoformat()}(한국 시간)이다."
             if conditional:
                 system += " 조건부 알림은 먼저 실제 출현 기록을 조회한다."
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
         calls = []
-        first, name, args = self._select(messages, schemas, tool_choice="required" if ctx.target_requested else "auto")
+        explicit_control = ctx.target_requested or ctx.tracking_enabled is not None
+        first, name, args = self._select(messages, schemas, tool_choice="required" if explicit_control else "auto")
         if not conditional:
             if name not in offered:
                 raise ValueError("요청에 제공된 함수가 아니어서 실행하지 않았어요.")
@@ -415,7 +450,7 @@ class ObservationAgent:
             return self._reply(calls, "demo")
         if ctx.alert_requested:
             action = "set_alert"
-        elif re.search(r"추적|따라|쫓", ctx.text):
+        elif ctx.tracking_requested:
             action = "set_tracking"
         else:
             action = "get_daily_summary"
@@ -460,6 +495,8 @@ class ObservationAgent:
                     statements.append(f"마지막 관측 {local_time} KST.")
             elif name == "set_target":
                 statements.append(f"{subject}을 관심종으로 등록했어요.")
+            elif name == "set_tracking" and result["enabled"]:
+                statements.append(f"{subject}을 관심종에 포함해 자동 추적을 켰어요.")
             else:
                 action = "자동 추적" if name == "set_tracking" else "출현 알림"
                 state = "켰어요" if result["enabled"] else "껐어요"

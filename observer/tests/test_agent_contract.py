@@ -247,6 +247,34 @@ class ModelContractTest(unittest.TestCase):
         self.set_tracking.assert_not_called()
         self.store.set_alert.assert_not_called()
 
+    def test_explicit_tracking_phrases_bind_the_direction_and_species(self):
+        clarification = self.agent.request("고양이를 추적해 달라고")
+        self.assertEqual(clarification["provider"], "clarification")
+        self.transport.assert_not_called()
+        self.set_tracking.assert_not_called()
+        for prompt, enabled in (
+            (clarification["species_choices"][0]["message"], True),
+            ("Domestic Cat을 추적해줄 수 있나?", True),
+            ("Domestic Cat을 추적하고 싶어", True),
+            ("Domestic Cat 추적을 끄고 싶어", False),
+        ):
+            with self.subTest(prompt=prompt):
+                self.transport.side_effect = [model_message(enable("set_tracking", active=enabled))]
+                reply = self.agent.request(prompt)
+                self.assertEqual(reply["calls"][0]["result"], {"species": CAT, "enabled": enabled})
+                if enabled:
+                    self.assertIn("관심종에 포함", reply["answer"])
+                payload = json.loads(self.transport.call_args.args[0].data)
+                tool, = payload["tools"]
+                self.assertEqual(payload["tool_choice"], "required")
+                self.assertEqual(tool["function"]["name"], "set_tracking")
+                fields = tool["function"]["parameters"]["properties"]
+                self.assertEqual(fields["species"]["enum"], [CAT])
+                self.assertEqual(fields["enabled"]["enum"], [enabled])
+        self.assertEqual([call.args for call in self.set_tracking.call_args_list],
+                         [(CAT, True), (CAT, True), (CAT, True), (CAT, False)])
+        self.set_target.assert_not_called()
+
     def test_direct_alert_does_not_execute_unoffered_read(self):
         self.transport.side_effect = [model_message(summary())]
         with self.assertRaises(ValueError):
@@ -254,11 +282,20 @@ class ModelContractTest(unittest.TestCase):
         self.store.daily_summary.assert_not_called()
         self.store.set_alert.assert_not_called()
 
+    def test_unclear_tracking_request_is_rejected_before_model_inference(self):
+        for prompt in ("Domestic Cat을 추적해?", "비가 오기 전까지 Domestic Cat을 추적해 줘",
+                       "Domestic Cat 자동 추적 중이야?"):
+            with self.subTest(prompt=prompt), self.assertRaisesRegex(ValueError, "처럼 입력해 주세요"):
+                self.agent.request(prompt)
+        self.transport.assert_not_called()
+        self.set_tracking.assert_not_called()
+
     def test_wrong_or_unvalidated_model_calls_cannot_change_state(self):
         cases = [
             ("오늘 Domestic Cat 몇 번 나왔어?", (enable(),)),
             ("Domestic Cat 추적을 켜 줘", (enable("set_tracking", species="Dog"),)),
             ("Domestic Cat 추적을 켜 줘", (enable("set_tracking", active=False),)),
+            ("Domestic Cat 추적을 꺼 줘", (enable("set_tracking"),)),
             ("Domestic Cat 추적을 켜 줘", (enable("set_tracking", active="true"),)),
             ("Domestic Cat 추적을 켜 줘", (tool_response("set_tracking", {"enabled": True}),)),
             ("Domestic Cat 알림 켜줘", (tool_response("set_alert", {"species": CAT, "enabled": True, "extra": 1}),)),

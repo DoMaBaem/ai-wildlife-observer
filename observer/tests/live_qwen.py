@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import unittest
 
 from observer.domain import Detection, KST
+from observer.runtime import DemoDevices, Observer
 from observer.store import Store
 from observer.web import create_app
 
@@ -77,9 +78,24 @@ class LiveQwenTest(unittest.TestCase):
         self.assertEqual(self.store.alerts(), [CAT])
         self.assertEqual(self.tracking, [])
 
-    def test_tracking_invokes_application_callback(self):
-        self.ask("Domestic Cat 추적을 켜 줘.", ["set_tracking"])
-        self.assertEqual(self.tracking, [(CAT, True)])
+    def test_tracking_registers_interest_and_updates_application_state(self):
+        self.store.save_interest_species(("Chicken",))
+        fixture = Path(__file__).resolve().parents[1] / "static" / "demo-scene.jpg"
+        devices = DemoDevices(fixture)
+        observer = Observer(self.store, devices)
+        self.client = create_app(observer, llama_url="http://127.0.0.1:8081").test_client()
+        on = self.ask("Domestic Cat을 추적해 줄 수 있나?", ["set_tracking"])[0]
+        self.assertEqual(on["result"], {"species": CAT, "enabled": True})
+        self.assertTrue(observer.snapshot()["state"]["auto_enabled"])
+        self.assertEqual(observer.snapshot()["state"]["interest_species"], ["Chicken", CAT])
+        self.assertFalse(devices.led)
+        self.assertEqual(self.store.interest_species(), ("Chicken", CAT))
+
+        off = self.ask("Domestic Cat 자동 추적 꺼 줘.", ["set_tracking"])[0]
+        self.assertEqual(off["result"], {"species": CAT, "enabled": False})
+        self.assertFalse(observer.snapshot()["state"]["auto_enabled"])
+        self.assertTrue(devices.led)
+        self.assertEqual(self.store.interest_species(), ("Chicken", CAT))
         self.assertEqual(self.store.alerts(), [])
 
     def test_registering_interest_species_calls_only_set_target(self):
