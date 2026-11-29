@@ -7,11 +7,12 @@ if [[ "$(uname -m)" != "aarch64" ]]; then
     exit 1
 fi
 sudo apt-get update
-sudo apt-get install -y python3-venv python3-picamera2 python3-gpiozero python3-lgpio \
+sudo apt-get install -y python3-venv python3-picamera2 python3-numpy python3-gpiozero python3-lgpio \
     python3-spidev python3-smbus2 mosquitto curl ca-certificates
 
 /usr/bin/python3 -m venv --system-site-packages .venv
-.venv/bin/python -m pip install -r observer/requirements-video.txt
+system_numpy="$(/usr/bin/python3 -c 'import numpy; print(numpy.__version__)')"
+.venv/bin/python -m pip install "numpy==$system_numpy" -r observer/requirements-video.txt
 
 vendor=observer/static/vendor
 mkdir -p "$vendor"
