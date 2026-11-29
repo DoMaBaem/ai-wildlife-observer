@@ -70,9 +70,40 @@ h2 { font-size: 1.15rem; line-height: 1.35; letter-spacing: -.04em; }
 .toggle, .direction button, .species-choices button { border: 1px solid var(--line); border-radius: 7px; background: #f4f7f2; }
 .toggle { padding: 4px 12px; font-size: .82rem; font-weight: 680; }
 .toggle[aria-pressed="true"] { background: #ffddb9; color: #5d2e0c; border-color: #deb289; }
-.direction { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) auto repeat(2,minmax(0,1fr)); gap: 5px; }
-.direction button { min-height: 36px; font-size: 1.1rem; }
-.direction [data-direction="home"] { font-size: .86rem; padding: 0 11px; font-weight: 650; }
+.direction {
+  display: grid;
+  grid-template:
+    ". up ." 1fr
+    "left home right" 1fr
+    ". down ." 1fr / repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  inline-size: min(100%, 10rem);
+  margin-inline: auto;
+}
+.direction button {
+  display: grid;
+  place-items: center;
+  min-block-size: 44px;
+  aspect-ratio: 1;
+  padding: 0;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.direction [data-direction="up"] { grid-area: up; }
+.direction [data-direction="left"] { grid-area: left; }
+.direction [data-direction="home"] {
+  grid-area: home;
+  background: var(--forest);
+  border-color: var(--forest);
+  color: #fff;
+  font-size: .76rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.direction [data-direction="right"] { grid-area: right; }
+.direction [data-direction="down"] { grid-area: down; }
+.direction [data-direction="home"]:hover:enabled { background: #255741; }
+.direction button:active:enabled { box-shadow: inset 0 0 0 2px #73917c; }
 .direction button:hover:enabled, .species-choices button:hover, .toggle:hover:enabled { border-color: #73917c; }
 .agent { border-top: 1px solid var(--line); background: #f9fbf6; display: grid; gap: 12px; }
 .agent header { display: flex; align-items: center; gap: 9px; }
@@ -108,5 +139,5 @@ h2 { font-size: 1.15rem; line-height: 1.35; letter-spacing: -.04em; }
   .camera-head, .camera-footer { padding-inline: 12px; }
 }
 @media (pointer: coarse) {
-  .direction button, .toggle, .send, .record-filters button, .range-group button { min-height: 44px; }
+  .toggle, .send, .record-filters button, .range-group button { min-height: 44px; }
 }
