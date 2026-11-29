@@ -48,6 +48,28 @@ sudo systemctl restart mosquitto
 
 ## 4. 팬·틸트 보정과 추적
 
+현재 부팅한 Pi 4에서 `/proc/device-tree/soc/spi@7e204000/cs-gpios`의 CS0 핀이 BCM8이고 MCP3202의 CS 선이 BCM12라면, `--pi --manual-light-cs`로 시작한다. 이 옵션은 SPI0의 자동 CS를 끄고 한 번 전송하는 동안 GPIO12를 LOW로 유지한다. CS0를 BCM12에 매핑한 부트 설정에서는 기존 `--pi` 명령을 사용한다. 카메라·센서 단계에는 보정 파일을 지정하지 않는다.
+
+### 새 시연 폴더와 실제 증거
+
+아래 명령은 저장소 루트에서 실행한다. `RUN`은 모든 터미널에서 같은 절대 경로로 지정한다. 한 날짜의 첫 출현 전후 비교가 끝날 때까지 같은 데이터 폴더를 유지한다.
+
+```bash
+# 터미널 A. 실행 시각이 다른 새 폴더에서 1회 시작 (BCM12 수동 CS 구성)
+RUN=$(mktemp -d "$HOME/field-demo-XXXXXXXX")
+mkdir "$RUN/checks"
+echo "$RUN"
+.venv/bin/python -u -m observer --pi --manual-light-cs --data-dir "$RUN/data" 2>&1 | tee -a "$RUN/checks/app.log"
+```
+
+1. 노트북에서 파이의 LAN 주소와 8080번 포트로 접속한다. 사진을 카메라 밖에 두고 실시간 영상, EMA, 일·주·월 및 날짜·종 필터를 확인한다. 터미널 B에서 `.venv/bin/python deploy/pi/check_runtime.py --before-qwen > "$RUN/checks/baseline.json"`을 실행하고 성공을 확인한다.
+2. 터미널 C에서 `QWEN_CONTEXT=2048 QWEN_THREADS=2 bash deploy/pi/run-qwen.sh`를 실행한다. 8081의 `/health`가 준비되면 터미널 B에서 `.venv/bin/python deploy/pi/check_runtime.py > "$RUN/checks/runtime.json"`으로 로드 후·요청 중 성능을 기록한다.
+3. 노트북 녹화를 시작한다. 첫 고양이 전 `.venv/bin/python deploy/pi/check_alert.py before --data-dir "$RUN/data" | tee "$RUN/checks/before.json"`으로 실제 조건부 요청과 SQLite의 0건·알림 OFF를 함께 보인다.
+4. 앱을 Ctrl+C로 종료한다. 장착 상태에서 팬·틸트를 한 축씩 보정한다. 아래 보정 명령에 각각 `--step-us 5 --output "$RUN/calibration.json"`을 추가할 수 있다. 시작값은 이미 시험한 자세를 확인해 선택한다. min/max는 명령을 제한하는 경계이며 실측 한계는 직접 표시한다. 눈금 또는 각도계로 각도를 읽고 양쪽 한계에서 각각 `r`로 실제 원점 복귀를 확인한다.
+5. 두 축이 원점으로 움직인다는 것을 관찰자에게 먼저 알리고 준비 응답을 받는다. 같은 실행 명령과 같은 데이터 폴더에 `--calibration "$RUN/calibration.json"`을 추가해 재시작한다. 자동 추적은 OFF로 시작한다.
+6. 장면 ①·② 순서로 촬영하고 사진을 치워 마지막 관측 시각이 멎으면 `check_alert.py after`와 `check_alert.py summary`를 각각 3번과 같은 방식으로 실행한다. 출력은 별도 파일에 저장한다. 다음 새 고양이 이벤트의 웹 알림과 ID를 찍는다. 웹에 “고양이 추적을 켜 줘”를 입력하고 함수 인자와 상태·LED를 함께 확인한다.
+7. 장면 ③~⑥과 실제 각도 변화 중 `/api/performance`를 기록한다. 양축 한계, 복귀, 시연 파일명과 관측 ID는 [현장 결과표](FIELD_RESULTS.md)의 해당 칸에 기록한다. 장면별 조작은 [촬영표](CODEX_HANDOFF.md)를 따른다.
+
 축마다 장착 상태에서 확인한 한계와 정면·수평 위치를 기록한다. 먼저 앱을 종료한다. 각 명령의 자리표시자를 해당 서보의 시작 펄스 및 허용 펄스 범위(µs)로 바꿔 실행한다. 입력한 시작값이 첫 PWM 명령이 된다.
 
 ```bash

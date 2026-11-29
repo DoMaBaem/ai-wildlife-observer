@@ -25,6 +25,8 @@ def main():
     parser.add_argument("--llama-url", help="Base URL of a local llama.cpp server")
     parser.add_argument("--calibration", type=Path, help="Measured Pi servo geometry and tracking parameters")
     parser.add_argument("--pwm-chip", help="Override the BCM2711 PWM controller's sysfs directory")
+    parser.add_argument("--manual-light-cs", action="store_true",
+                        help="Select the MCP3202 with BCM12 when SPI0 CS0 is still on BCM8")
     parser.add_argument("--model", type=Path, default=Path("models/best_ncnn_model"))
     args = parser.parse_args()
     pi = not args.demo and args.video_file is None
@@ -34,6 +36,8 @@ def main():
 
     if (args.calibration or args.pwm_chip) and not pi:
         parser.error("--calibration and --pwm-chip require --pi")
+    if args.manual_light_cs and not pi:
+        parser.error("--manual-light-cs requires --pi")
     logging.basicConfig(level=logging.INFO)
     fixture = Path(__file__).parent / "static" / "demo-scene.jpg"
     with ExitStack() as resources:
@@ -43,7 +47,7 @@ def main():
             from .pwm import load_calibration
 
             axes, config = load_calibration(args.calibration) if args.calibration else (None, None)
-            devices = PiDevices(args.model, axes, args.pwm_chip)
+            devices = PiDevices(args.model, axes, args.pwm_chip, manual_light_cs=args.manual_light_cs)
             resources.callback(devices.close)
             label = "OV5647"
         elif args.video_file:

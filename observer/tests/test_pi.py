@@ -1,15 +1,33 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import json
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from observer.calibrate import save_axis
+from observer.calibrate import main as calibrate, save_axis
 from observer.control import TrackingConfig, TrackingControl
 from observer.pi_devices import EnvironmentSensors, PiDevices, htu_value
 from observer.pwm import Axis, PWMChannel, load_calibration
 
 
 class PiHardwareTest(unittest.TestCase):
+    def test_calibration_waits_for_operator_and_records_two_home_returns(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "cal.json"
+            args = ["calibrate", "pan", "--start-us", "1500", "--min-us", "1480", "--max-us", "1520",
+                    "--output", str(path)]
+            with (patch("sys.argv", args), patch("observer.calibrate.PWMChannel") as pwm,
+                  patch("observer.calibrate.find_pwm_chip"), patch("builtins.print")):
+                with patch("builtins.input", return_value=""):
+                    calibrate()
+                pwm.assert_not_called()
+                inputs = ["진행", "h", "-", "n", "r", "확인", "+", "p", "s", "r", "확인", "s", "2", "3"]
+                with patch("builtins.input", side_effect=inputs):
+                    calibrate()
+            data = json.loads(path.read_text())
+            self.assertEqual(data["pan"]["home_us"], 1500)
+            self.assertEqual(data["home_return"]["pan"], {"from_negative": True, "from_positive": True})
+
     def test_reversed_pulse_clamping_and_calibration_round_trip(self):
         pan = Axis(-50, 75, 1850, 1500, 800)
         tilt = Axis(-20, 40, 1200, 1440, 1880)
@@ -66,10 +84,24 @@ class PiHardwareTest(unittest.TestCase):
         spi.xfer2.return_value = [0, 0x0a, 0xbc]
         sensors = EnvironmentSensors.__new__(EnvironmentSensors)
         sensors.spi = spi
+        sensors.select = None
         sensors.failed = set()
         sensors._htu = Mock(side_effect=[OSError("NACK"), 54.5])
         self.assertEqual(sensors.sample(), (None, 54.5, 2748))
         spi.xfer2.assert_called_once_with([1, 160, 0])
+
+    def test_manual_select_is_released_even_on_failed_transfer(self):
+        sensors = EnvironmentSensors.__new__(EnvironmentSensors)
+        pins = Mock()
+        sensors.select, sensors.spi = pins.select, pins.spi
+        pins.spi.xfer2.side_effect = [[0, 0x09, 0x23], OSError("SPI transfer"), [0, 0x10, 0]]
+        self.assertEqual(sensors._light(), 0x923)
+        with self.assertRaises(OSError):
+            sensors._light()
+        with self.assertRaisesRegex(ValueError, "null bit"):
+            sensors._light()
+        self.assertEqual([call[0] for call in pins.mock_calls],
+                         ["select.on", "spi.xfer2", "select.off"] * 3)
 
     def test_capture_timeout_keeps_single_job_until_frame_arrives(self):
         devices = PiDevices.__new__(PiDevices)

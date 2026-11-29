@@ -27,13 +27,16 @@ def htu_value(command, payload):
 
 
 class EnvironmentSensors:
-    def __init__(self):
+    def __init__(self, *, manual_light_cs=False):
         from smbus2 import SMBus, i2c_msg
         import spidev
 
         self.make_bus, self.messages = SMBus, i2c_msg
         self.make_spi = spidev.SpiDev
         self.bus = self.spi = None
+        self.manual_light_cs = manual_light_cs
+        self.select = None
+        self.spi_resources = ExitStack()
         self.failed = set()
 
     def _htu(self, command):
@@ -48,15 +51,34 @@ class EnvironmentSensors:
     def _light(self):
         if self.spi is None:
             dev = self.make_spi()
-            try:
-                dev.open(0, 0)  # SPI0 CS0 is routed to BCM12 by the boot overlay.
+            with ExitStack() as opening:
+                dev.open(0, 0)
+                opening.callback(dev.close)
                 dev.mode = 0
-                dev.max_speed_hz = 500_000
-            except BaseException:
-                dev.close()
-                raise
-            self.spi = dev
-        _, high, low = self.spi.xfer2([0x01, 0xa0, 0x00])
+                dev.max_speed_hz = 250_000 if self.manual_light_cs else 500_000
+                if self.manual_light_cs:
+                    from gpiozero import OutputDevice
+                    from gpiozero.exc import GPIOPinInUse
+
+                    try:
+                        select = opening.enter_context(OutputDevice(12, active_high=False, initial_value=False))
+                    except GPIOPinInUse as error:
+                        raise OSError("BCM12 is already in use. Check the SPI0 CS overlay.") from error
+                    previous_no_cs = dev.no_cs
+                    dev.no_cs = True
+                    opening.callback(setattr, dev, "no_cs", previous_no_cs)
+                    self.select = select
+                self.spi_resources = opening.pop_all()
+                self.spi = dev
+        if self.select is not None:
+            self.select.on()  # Active low for the complete three-byte transaction.
+        try:
+            _, high, low = self.spi.xfer2([0x01, 0xa0, 0x00])
+        finally:
+            if self.select is not None:
+                self.select.off()
+        if high & 0x10:
+            raise ValueError("Invalid MCP3202 null bit. Check BCM12 chip select.")
         return ((high & 0x0f) << 8) | low
 
     def _read(self, label, read, *args):
@@ -76,13 +98,15 @@ class EnvironmentSensors:
                 self._read("light", self._light))
 
     def close(self):
-        for device in (self.bus, self.spi):
-            if device is not None:
-                device.close()
+        try:
+            self.spi_resources.close()
+        finally:
+            if self.bus is not None:
+                self.bus.close()
 
 
 class PiDevices:
-    def __init__(self, model, axes=None, pwm_chip=None):
+    def __init__(self, model, axes=None, pwm_chip=None, *, manual_light_cs=False):
         from gpiozero import Button, LED
         from picamera2 import Picamera2
 
@@ -93,7 +117,7 @@ class PiDevices:
         with ExitStack() as opening:
             self.led = opening.enter_context(LED(6, initial_value=True))
             self.button = opening.enter_context(Button(21, pull_up=False, bounce_time=0.08))
-            self.sensors = EnvironmentSensors()
+            self.sensors = EnvironmentSensors(manual_light_cs=manual_light_cs)
             opening.callback(self.sensors.close)
             self.camera = Picamera2()
             opening.callback(self.camera.close)
