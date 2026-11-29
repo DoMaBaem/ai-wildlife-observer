@@ -1,0 +1,85 @@
+"""Live HTTP tool-calling tests. Start deploy/pi/run-qwen.sh, then run this module."""
+
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+
+from observer.domain import Detection, KST
+from observer.store import Store
+from observer.web import create_app
+
+
+CAT = "Domestic Cat"
+AT = datetime(2026, 8, 4, 14, 30, tzinfo=KST)
+CONDITIONAL = "2026-08-04 고양이가 나왔으면 다음에 나타날 때 알려줘."
+
+
+class LiveQwenTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.store = Store(Path(directory.name))
+        self.tracking = []
+        observer = SimpleNamespace(store=self.store, agent_tracking=self.track)
+        self.client = create_app(observer, llama_url="http://127.0.0.1:8081").test_client()
+
+    def track(self, species, enabled):
+        self.tracking.append((species, enabled))
+
+    def record(self, species, track_id):
+        detection = Detection(track_id, species, 0.9, (0.2, 0.2, 0.5, 0.5))
+        self.store.record_frame("live-qwen-test", AT, [detection], b"", None)
+
+    def ask(self, prompt, expected_tools):
+        response = self.client.post("/api/agent", json={"message": prompt})
+        result = response.get_json()
+        print(f"{prompt} → {result}", flush=True)
+        self.assertEqual(response.status_code, 200, result)
+        self.assertEqual(result["provider"], "qwen")
+        self.assertTrue(result["answer"])
+        calls = result["calls"]
+        self.assertEqual([call["name"] for call in calls], expected_tools)
+        for call in calls:
+            self.assertNotIn("error", call["result"])
+        return calls
+
+    def check_summary(self, call, count):
+        result = call["result"]
+        self.assertEqual(result["date"], AT.date().isoformat())
+        self.assertEqual(result["species"], CAT)
+        self.assertEqual(result["count"], count)
+
+    def test_daily_summary(self):
+        self.record(CAT, 1)
+        self.record(CAT, 2)
+        self.record("Bird", 3)
+        calls = self.ask("2026-08-04 집고양이 출현 횟수를 조회해 줘.", ["get_daily_summary"])
+        self.check_summary(calls[0], 2)
+        self.assertEqual(self.tracking, [])
+        self.assertEqual(self.store.alerts(), [])
+
+    def test_no_matching_observation_leaves_alert_off(self):
+        self.record("Bird", 1)
+        calls = self.ask(CONDITIONAL, ["get_daily_summary"])
+        self.check_summary(calls[0], 0)
+        self.assertEqual(self.store.alerts(), [])
+        self.assertEqual(self.tracking, [])
+
+    def test_matching_observation_enables_conditional_alert(self):
+        self.record(CAT, 1)
+        calls = self.ask(CONDITIONAL, ["get_daily_summary", "set_alert"])
+        self.check_summary(calls[0], 1)
+        self.assertEqual(calls[1]["result"], {"species": CAT, "enabled": True})
+        self.assertEqual(self.store.alerts(), [CAT])
+        self.assertEqual(self.tracking, [])
+
+    def test_tracking_invokes_application_callback(self):
+        self.ask("고양이 추적을 켜 줘.", ["set_tracking"])
+        self.assertEqual(self.tracking, [(CAT, True)])
+        self.assertEqual(self.store.alerts(), [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

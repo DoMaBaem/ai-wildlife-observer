@@ -52,11 +52,15 @@ def load_calibration(path):
         )
     except (KeyError, TypeError) as error:
         raise ValueError("Invalid calibration file. Use deploy/pi/calibration.example.json.") from error
-    if not all(type(value) in (int, float) and math.isfinite(value) and value >= 0
-               for value in (config.gain, config.max_step, config.manual_step,
-                             config.lost_seconds, config.search_seconds, config.dead_zone)):
+    shared = (config.gain, config.max_step, config.manual_step,
+              config.lost_seconds, config.search_seconds, config.dead_zone)
+    overrides = (config.pan_gain, config.tilt_gain, config.pan_max_step, config.tilt_max_step,
+                 config.pan_dead_zone, config.tilt_dead_zone)
+    numbers = (*shared, *(value for value in overrides if value is not None))
+    if not all(type(value) in (int, float) and math.isfinite(value) and value >= 0 for value in numbers):
         raise ValueError("Tracking settings must be finite nonnegative numbers.")
-    if config.dead_zone >= 0.5:
+    if any(value >= 0.5 for value in (config.dead_zone, config.pan_dead_zone, config.tilt_dead_zone)
+           if value is not None):
         raise ValueError("dead_zone is a fraction of the image dimension and must be below 0.5.")
     return axes, config
 

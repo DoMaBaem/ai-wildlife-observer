@@ -17,6 +17,12 @@
     "dead_zone": 0.06,
     "gain": 12,
     "max_step": 4,
+    "pan_gain": null,
+    "tilt_gain": null,
+    "pan_dead_zone": null,
+    "tilt_dead_zone": null,
+    "pan_max_step": null,
+    "tilt_max_step": null,
     "manual_step": 6,
     "lost_seconds": 1.2,
     "search_seconds": 2.0

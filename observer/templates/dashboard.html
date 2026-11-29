@@ -10,7 +10,7 @@
   {% if mqtt_ws_port %}
   <script defer src="{{ url_for('static', filename='vendor/paho-mqtt.min.js') if pi else 'https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.1.0/paho-mqtt.min.js' }}"></script>
   {% endif %}
-  <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='dashboard.js') }}"></script>
 </head>
 <body data-mqtt-port="{{ mqtt_ws_port or '' }}" data-device="{{ '라즈베리파이' if pi else '개발 모드' }}">
 <header class="masthead">
@@ -90,7 +90,7 @@
   </section>
   <section class="records" id="records" aria-labelledby="records-title">
     <div class="section-head">
-      <h2 id="records-title">관측 기록</h2>
+      <h2 id="records-title" tabindex="-1">관측 기록</h2>
       <form id="records-form" class="record-filters">
         <input type="date" name="date" aria-label="관측 날짜" required>
         <select class="select" name="species" aria-label="관측 동물 종류">
@@ -100,6 +100,7 @@
         <button type="submit">조회</button>
       </form>
     </div>
+    <p id="records-summary" class="small-status"></p>
     <div class="table-scroll">
       <table>
         <thead><tr><th scope="col">동물</th><th scope="col">최초 관측</th><th scope="col">마지막 관측</th><th scope="col">신뢰도</th><th scope="col">자동 추적</th><th scope="col">사진</th></tr></thead>
@@ -107,6 +108,13 @@
       </table>
     </div>
     <p id="records-feedback" class="small-status" role="status"></p>
+    <dialog id="observation-photo" aria-labelledby="photo-title">
+      <header>
+        <h3 id="photo-title">관측 사진</h3>
+        <form method="dialog"><button type="submit" autofocus>닫기</button></form>
+      </header>
+      <img id="photo-image" alt="">
+    </dialog>
   </section>
 </main>
 </body>

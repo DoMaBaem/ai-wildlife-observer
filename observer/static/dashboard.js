@@ -1,4 +1,4 @@
-"use strict";
+import {LiveSensorHistory} from "./live-history.mjs";
 
 const find = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
@@ -19,9 +19,7 @@ const modes = {
 };
 const sensorCards = all("[data-sensor]");
 const seriesKeys = sensorCards.map((card) => card.dataset.sensor);
-const historyLength = 20;
-const live = new Map();
-const ema = Object.fromEntries(seriesKeys.map((key) => [key, null]));
+const live = new LiveSensorHistory(seriesKeys);
 const seenEvents = new Set();
 const charts = new Map();
 let lastState;
@@ -31,7 +29,7 @@ let pending;
 let period = "live";
 let historyRequest = 0;
 let recordRequest = 0;
-let lastSampleTime;
+const photoDialog = find("#observation-photo");
 
 function formatTime(value) {
   return value ? timeKst.format(new Date(value)) : "–";
@@ -177,23 +175,8 @@ function displayValue(key, value) {
 }
 
 function receiveSamples(samples) {
-  const ordered = samples.filter((sample) => sample?.sampled_at)
-    .sort((a, b) => a.sampled_at.localeCompare(b.sampled_at));
-  let latest;
-  for (const sample of ordered) {
-    if (lastSampleTime && sample.sampled_at <= lastSampleTime) continue;
-    const smoothed = {};
-    for (const key of seriesKeys) {
-      const value = displayValue(key, sample[key]);
-      if (value !== null) ema[key] = ema[key] === null ? value : 0.25 * value + 0.75 * ema[key];
-      smoothed[key] = value === null ? null : ema[key];
-    }
-    lastSampleTime = sample.sampled_at;
-    live.set(lastSampleTime, {...sample, smoothed});
-    if (live.size > historyLength) live.delete(live.keys().next().value);
-    latest = sample;
-  }
-  if (!latest) return;
+  if (!live.merge(samples)) return;
+  const latest = live.rows.at(-1);
   for (const card of sensorCards) {
     const value = displayValue(card.dataset.sensor, latest[card.dataset.sensor]);
     card.querySelector("[data-value]").textContent = value === null ? "–" : value.toFixed(1);
@@ -215,11 +198,11 @@ function renderCharts(items) {
     find("#sensor-feedback").textContent = "Chart.js를 불러오지 못했어요.";
     return;
   }
-  const entries = [...live.values()];
+  const entries = live.rows;
   const labels = period === "live" ? entries.map((row) => formatTime(row.sampled_at))
     : items.map((row) => period === "month" ? row.start.slice(0, 7) : row.start);
   seriesKeys.forEach((key, index) => {
-    const data = period === "live" ? entries.map((sample) => sample.smoothed[key])
+    const data = period === "live" ? entries.map((sample) => displayValue(key, sample.smoothed[key]))
       : items.map((row) => displayValue(key, row[key].avg));
     const metric = {label: period === "live" ? "EMA" : "평균", data, borderColor: "#ac5c2d",
       borderWidth: 2, pointRadius: 0, tension: 0.12, spanGaps: false};
@@ -270,32 +253,59 @@ async function getRecords() {
   const form = find("#records-form");
   const date = form.elements.date.value;
   if (!date) return;
+  const filterLabel = form.elements.species.selectedOptions[0].textContent;
   const params = new URLSearchParams({date, species: form.elements.species.value});
   const feedback = find("#records-feedback");
   try {
     const {items} = await request("/api/observations?" + params);
     if (current !== recordRequest) return;
+    const lastSeen = items.reduce((last, item) => item.last_seen_at > last ? item.last_seen_at : last, "");
+    const latestTime = lastSeen ? dateKst.format(new Date(lastSeen)) + " " + formatTime(lastSeen) : "–";
+    find("#records-summary").textContent =
+      date + " · " + filterLabel + " · 출현 " + items.length + "건 · 마지막 관측 " + latestTime;
     const rows = items.map((item) => {
       const row = document.createElement("tr");
-      const values = [speciesLabels.get(item.species) || item.species,
+      const label = speciesLabels.get(item.species) || item.species;
+      const values = [label,
         formatTime(item.first_seen_at), formatTime(item.last_seen_at),
         (item.confidence * 100).toFixed(1) + "%", item.first_tracked_at ? "추적함" : "–"];
       for (const value of values) row.insertCell().textContent = value;
       const picture = row.insertCell();
       if (item.image_url) {
-        const link = document.createElement("a");
-        link.href = item.image_url;
-        link.textContent = "보기";
-        picture.append(link);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.photoId = item.observation_events_id;
+        const caption = label + " · " + formatTime(item.first_seen_at) + " 관측 사진";
+        button.textContent = "보기";
+        button.setAttribute("aria-label", caption + " 보기");
+        button.setAttribute("aria-haspopup", "dialog");
+        button.addEventListener("click", () => {
+          find("#photo-title").textContent = caption;
+          const image = find("#photo-image");
+          image.alt = caption;
+          image.src = item.image_url;
+          photoDialog.dataset.photoId = button.dataset.photoId;
+          photoDialog.showModal();
+        });
+        picture.append(button);
       } else picture.textContent = "–";
       return row;
     });
+    const focusedPhoto = document.activeElement?.closest("#observation-list [data-photo-id]");
     find("#observation-list").replaceChildren(...rows);
+    if (focusedPhoto) restorePhotoFocus(focusedPhoto.dataset.photoId);
     feedback.textContent = rows.length ? "" : "이 날짜의 관측 기록이 없어요.";
   } catch (error) {
     if (current === recordRequest) feedback.textContent = error.message;
   }
 }
+
+function restorePhotoFocus(id) {
+  const button = all("#observation-list [data-photo-id]").find((element) => element.dataset.photoId === id);
+  (button || find("#records-title")).focus({preventScroll: true});
+}
+
+photoDialog.addEventListener("close", () => restorePhotoFocus(photoDialog.dataset.photoId));
 
 species.addEventListener("change", () => command("set_target", {species: species.value || null}));
 toggle.addEventListener("click", () => command("set_auto", {enabled: !lastState.auto_enabled}));

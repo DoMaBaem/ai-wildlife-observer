@@ -16,6 +16,21 @@ class TrackingConfig:
     tilt_center: float = 90.0
     pan_bounds: tuple[float, float] = (45.0, 135.0)
     tilt_bounds: tuple[float, float] = (55.0, 125.0)
+    pan_gain: float | None = None
+    tilt_gain: float | None = None
+    pan_dead_zone: float | None = None
+    tilt_dead_zone: float | None = None
+    pan_max_step: float | None = None
+    tilt_max_step: float | None = None
+
+    def correction(self, offset, axis):
+        gain = getattr(self, f"{axis}_gain")
+        dead_zone = getattr(self, f"{axis}_dead_zone")
+        max_step = getattr(self, f"{axis}_max_step")
+        if abs(offset) <= (self.dead_zone if dead_zone is None else dead_zone):
+            return 0.0
+        limit = self.max_step if max_step is None else max_step
+        return _clamp(offset * (self.gain if gain is None else gain), (-limit, limit))
 
 
 def _clamp(value, limits):
@@ -35,6 +50,8 @@ class TrackingControl:
         self.track_id = None
         self.last_seen = None
         self.last_center = None
+        self.last_box = None
+        self.other_ids = set()
         self.search_step = (0.0, 0.0)
         self.camera_ok = False
         self.output.set_led(True)
@@ -52,6 +69,8 @@ class TrackingControl:
 
     def _forget_target(self):
         self.track_id = self.last_seen = self.last_center = None
+        self.last_box = None
+        self.other_ids.clear()
         self.search_step = (0.0, 0.0)
 
     def _move(self, pan, tilt):
@@ -123,7 +142,12 @@ class TrackingControl:
             same = next((d for d in candidates if d.track_id == self.track_id), None)
             if same is None and self.track_id is None:
                 same = max(candidates, key=lambda d: (d.confidence, -d.track_id), default=None)
+            if same is None and self.last_seen is not None:
+                elapsed = now - self.last_seen
+                if self.config.lost_seconds <= elapsed < self.config.lost_seconds + self.config.search_seconds:
+                    same = self._reacquire(candidates)
             if same is not None:
+                self.other_ids.update(d.track_id for d in candidates if d.track_id != same.track_id)
                 return self._follow(same, now)
             if self.last_seen is None:
                 self.mode = "waiting"
@@ -139,6 +163,25 @@ class TrackingControl:
                 self.mode = "waiting"
             return None
 
+    def _reacquire(self, candidates):
+        # A new ByteTrack ID alone cannot confirm the identity of a returning animal.
+        left, top, right, bottom = self.last_box
+        width, height = right - left, bottom - top
+        possible = []
+        for candidate in candidates:
+            if candidate.track_id in self.other_ids:
+                continue
+            x, y = candidate.center
+            if (x - self.last_center[0]) ** 2 + (y - self.last_center[1]) ** 2 > 0.12 ** 2:
+                continue
+            candidate_left, candidate_top, candidate_right, candidate_bottom = candidate.box
+            candidate_width = candidate_right - candidate_left
+            candidate_height = candidate_bottom - candidate_top
+            if (0 < width / 2 <= candidate_width <= 2 * width
+                    and 0 < height / 2 <= candidate_height <= 2 * height):
+                possible.append(candidate)
+        return possible[0] if len(possible) == 1 else None
+
     def _follow(self, detection, now):
         x, y = detection.center
         if self.last_center is not None:
@@ -146,9 +189,8 @@ class TrackingControl:
             if abs(dx) + abs(dy) > 0.002:
                 self.search_step = (_clamp(dx * 20, (-1, 1)), _clamp(dy * 20, (-1, 1)))
         self.last_center = (x, y)
+        self.last_box = detection.box
         self.track_id, self.last_seen, self.mode = detection.track_id, now, "tracking"
-        limit = self.config.max_step
-        pan_delta = (x - 0.5) * self.config.gain if abs(x - 0.5) > self.config.dead_zone else 0
-        tilt_delta = (y - 0.5) * self.config.gain if abs(y - 0.5) > self.config.dead_zone else 0
-        self._move(self.pan + _clamp(pan_delta, (-limit, limit)), self.tilt + _clamp(tilt_delta, (-limit, limit)))
+        self._move(self.pan + self.config.correction(x - 0.5, "pan"),
+                   self.tilt + self.config.correction(y - 0.5, "tilt"))
         return (self.track_id, self.pan, self.tilt)

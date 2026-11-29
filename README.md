@@ -4,13 +4,15 @@
 
 ## Raspberry Pi에서 실행
 
+파이에서 Codex로 설치와 실기 시연을 이어갈 때는 [실기 인계 문서와 복사용 프롬프트](deploy/pi/CODEX_HANDOFF.md)를 사용한다.
+
 ```bash
-git clone --branch feature/observer-local-app https://github.com/DoMaBaem/ai-wildlife-observer.git
+git clone https://github.com/DoMaBaem/ai-wildlife-observer.git
 cd ai-wildlife-observer
 bash deploy/pi/setup.sh
 ```
 
-카메라·I²C·SPI와 Mosquitto 리스너를 설정한 다음 `.venv/bin/python -m observer --pi`로 시작한다. 실제 OV5647 영상, HTU21D·MCP3202 측정값과 관측 기록을 노트북에서 확인한다. 보정값을 저장하면 GPIO13·18 팬·틸트와 본체 버튼 자동 추적을 사용할 수 있다. [파이 설정, 서보 보정, Qwen 실행 안내](deploy/pi/README.md)
+카메라·I²C·SPI와 Mosquitto를 설정하고 `.venv/bin/python -m observer`로 실행한다. 기본 모드는 라즈베리파이 실기이며 `--pi`로 명시할 수도 있다. 노트북 브라우저에서 OV5647 영상, HTU21D·MCP3202 측정값과 관측 기록을 확인한다. 측정한 서보 보정 파일을 지정하면 GPIO13·18 팬·틸트와 본체 버튼 자동 추적을 사용할 수 있다. 로컬 Qwen 서버는 `bash deploy/pi/run-qwen.sh`로 기동한다. [파이 배선·설치, 보정과 실기 검증 방법](deploy/pi/README.md)
 
 ## 로컬에서 관측 앱 실행
 
@@ -18,12 +20,12 @@ Python 3.11 이상을 사용한다. 저장소 루트에서 다음을 실행하�
 
 ```bash
 python -m pip install -r observer/requirements.txt
-python -m observer
+python -m observer --demo
 ```
 
 - 모의 카메라, 센서, 서보와 함께 Flask 대시보드, SQLite 기록, 관심종 선택, 수동 이동, 자동 추적·가림·복귀, 센서 이력과 에이전트 함수 호출을 확인할 수 있다.
 - 고양이를 관심종으로 설정하고 자동 추적을 켜면 검출 박스와 추적 ID가 표시된다. 자동 추적을 꺼도 출현 기록을 누적한다. “오늘 고양이가 몇 번 나왔어?” 또는 “오늘 고양이가 나왔으면 다음에 나타날 때 알려줘”로 기록 조회와 조건부 알림을 시험할 수 있다.
-- 개발 데이터는 `observer-data/`에 저장한다. 별도의 측정이나 시연에는 `--data-dir`로 새 폴더를 지정한다. Chart.js와 브라우저의 Paho MQTT 라이브러리는 CDN에서 읽는다.
+- 기본 저장 폴더는 파이 실기의 경우 `observer-data/`, 모의 장치는 `observer-data/demo/`, 파일 영상은 `observer-data/video/`이다. 별도의 측정에는 `--data-dir`로 새 폴더를 지정한다. PC 개발 모드에서는 Chart.js와 브라우저의 Paho MQTT 라이브러리를 CDN에서 읽는다.
 
 ### 동영상 파일에서 실제 검출·추적
 
@@ -49,7 +51,7 @@ llama.cpp의 로컬 서버를 chat template 사용 설정으로 실행한 뒤 `-
 | MQTT 제어와 상태 | `wildlife/cmd`, `wildlife/state` · QoS 1, 상태만 Retain |
 | MQTT 센서와 출현 | `wildlife/telemetry` · QoS 0, `wildlife/appearance` · QoS 1 |
 
-파이에서 YOLO와 Qwen을 함께 구동할 때의 메모리, 영상 처리 FPS와 서보 명령 지연은 `GET /api/performance`로 확인한다.
+파이에서 관측 앱과 Qwen을 실행한 뒤 `.venv/bin/python deploy/pi/check_runtime.py`로 카메라 영상, 센서 MQTT와 저장 이력, Qwen의 실제 조회 결과를 검증한다. 검사 결과 JSON에는 추론 요청 중의 가용 RAM, 스왑, 추적 FPS와 서보 명령 지연도 포함된다.
 
 ### 테스트
 

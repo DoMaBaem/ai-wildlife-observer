@@ -10,7 +10,12 @@
 .range-group { display:flex; flex-wrap:wrap; gap:4px; }
 .range-group button[aria-pressed="true"] { background:#292b27; color:white; border-color:#292b27; }
 .table-scroll { overflow:auto; }
-#observations a, #observation-list a { color:inherit; text-underline-offset:.2em; }
+#observation-list [data-photo-id] { border:0; padding:.2rem .4rem; background:none; text-decoration:underline; text-underline-offset:.2em; }
+#observation-photo { width:min(90vw,52rem); max-height:90vh; box-sizing:border-box; border:1px solid #dad9d3; border-radius:10px; padding:1rem; }
+#observation-photo::backdrop { background:rgba(20,25,20,.65); }
+#observation-photo header { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:.75rem; }
+#observation-photo h3 { margin:0; }
+#photo-image { display:block; width:100%; max-height:70vh; object-fit:contain; }
 #camera-state { min-width:8rem; }
 #appearance { color:#8b4c22; }
 .preview-status { white-space:nowrap; }

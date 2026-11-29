@@ -35,6 +35,7 @@ def main():
         parser.error("Check the start pulse, allowed pulse range and step.")
     sides = ("왼쪽", "오른쪽") if args.axis == "pan" else ("위", "아래")
     print(f"-/+로 펄스를 조정하고, {sides[0]} 한계에서 n, 정면·수평에서 h, {sides[1]} 한계에서 p를 입력하세요.")
+    print("복귀 위치를 기록한 뒤 r을 누르면 그 위치로 이동합니다. 양쪽에서 복귀를 확인하세요.")
     print("s는 측정값 저장, q는 저장하지 않고 종료합니다. 각 명령 뒤 Enter를 누르세요.")
     output = PWMChannel(find_pwm_chip(args.pwm_chip), CHANNEL[args.axis])
     pulse = args.start_us
@@ -55,6 +56,12 @@ def main():
             elif action in ("n", "h", "p"):
                 marks[action] = pulse
                 print(f"기록 {action} = {pulse} µs")
+            elif action == "r":
+                if "h" not in marks:
+                    print("복귀 위치에서 h를 눌러 먼저 기록하세요.")
+                    continue
+                pulse = marks["h"]
+                output.pulse(pulse)
             elif action == "s":
                 if set(marks) != {"n", "h", "p"}:
                     print("두 한계와 복귀 위치를 먼저 기록하세요.")
