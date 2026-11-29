@@ -102,6 +102,19 @@ class PiHardwareTest(unittest.TestCase):
         control.command("toggle_auto", {})
         self.assertEqual(output.set_led.call_args_list, [call(True), call(False), call(True)])
 
+        control.command("move_camera", {"direction": "left"})
+        control.command("move_camera", {"direction": "down"})
+        control.command("toggle_auto", {})
+        control.command("move_camera", {"direction": "home"})
+        pan.pulse.assert_called_with(1725)
+        tilt.pulse.assert_called_with(2375)
+        self.assertFalse(control.state()["auto_enabled"])
+        self.assertEqual(control.state()["interest_species"], ["Domestic Cat"])
+        output.set_led.assert_called_with(True)
+        output.move.reset_mock()
+        control.command("move_camera", {"direction": "home"})
+        output.move.assert_not_called()
+
     def test_htu_crc_measurement_bits_and_missing_fields(self):
         def payload(word):
             remainder = word << 8
@@ -160,7 +173,8 @@ class PiHardwareTest(unittest.TestCase):
         control.frame(1.0, [])
         self.assertTrue(control.state()["camera_ok"])
         self.assertIsNone(control.state()["pan_deg"])
-        for action, args in [("toggle_auto", {}), ("move_camera", {"direction": "left"})]:
+        for action, args in [("toggle_auto", {}), ("move_camera", {"direction": "left"}),
+                             ("move_camera", {"direction": "home"})]:
             with self.assertRaises(ValueError):
                 control.command(action, args)
         pins.move.assert_not_called()

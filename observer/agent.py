@@ -130,16 +130,18 @@ _ALL_SPECIES = re.compile(r"(?:모든|전체)\s*(?:동물|종)")
 _OBSERVATION_TERMS = re.compile(r"관측|목격|출현|등장|기록|나왔|나온|나오[는나]|나타났|나타난|봤|보였|비췄")
 _CONTROL_TERMS = re.compile(r"관심종|추적|따라|쫓|알림|알려|통지|통보")
 _TARGET_LIST = r"동물(?:(?:이랑|하고|와|과|랑|및|,|·|/|&|and)동물)*"
-_TARGET_POLITE = r"(?:줘요?|주세요|주십시오|줄래요?|(?:줄|주실)수있(?:어요?|나(?:요)?|을까(?:요)?))?"
+_TARGET_POLITE = r"(?:줘요?|주세요|주십시오|줄래요?|달라(?:니까|고)요?|(?:줄|주실)수있(?:어요?|나(?:요)?|을까(?:요)?))?"
+_TARGET_WISH = r"고싶(?:어(?:요)?|은데(?:요)?|습니다|다)"
+_TARGET_ENDING = rf"(?:(?:해)?{_TARGET_POLITE}|하{_TARGET_WISH})"
 _TARGET_ORDER = re.compile(
     rf"(?:{_TARGET_LIST}(?:을|를|은|는|도)?관심종(?:으로|로|에)?|"
     rf"관심종(?:을|으로|로|에)?{_TARGET_LIST}(?:을|를|으로|로|도)?|"
     rf"{_TARGET_LIST}(?:으로|로)관심종(?:을)?)"
-    rf"(?:등록|설정|지정|선택|추가)(?:해)?{_TARGET_POLITE}"
+    rf"(?:등록|설정|지정|선택|추가){_TARGET_ENDING}"
 )
 _REMOVE_TARGET_ORDER = re.compile(
     rf"(?:관심종(?:목록)?(?:에서)?{_TARGET_LIST}(?:을|를|도)?|{_TARGET_LIST}(?:을|를|도)?관심종(?:목록)?에서)"
-    rf"(?:지워|빼|(?:삭제|제거|제외|해제)(?:해)?){_TARGET_POLITE}"
+    rf"(?:(?:지워|빼){_TARGET_POLITE}|(?:지우|빼){_TARGET_WISH}|(?:삭제|제거|제외|해제){_TARGET_ENDING})"
 )
 _PRIVATE_REQUEST = re.compile(
     r"개인정보|개인신상|주민등록|주민번호|여권번호|계좌번호|카드번호|전화번호|연락처|이메일주소|집주소|"
@@ -155,6 +157,11 @@ def _validate_topic(prompt):
     compact = re.sub(r"[\s\u200b-\u200f\u2060\ufeff]+", "", normalize("NFKC", prompt).casefold())
     if _PRIVATE_REQUEST.search(compact):
         raise ValueError("개인정보, 기밀 자료, 시스템 설정과 지시에 관한 요청은 처리할 수 없어요.")
+    missing_class = re.fullmatch(rf"(?:아니)?(등록|추가|제거|삭제){_TARGET_ENDING}", compact.rstrip("?.!。？"))
+    if missing_class:
+        action = missing_class[1]
+        where = "에서" if action in ("제거", "삭제") else "에"
+        raise ValueError(f"어떤 종을 {action}할까요? YOLO 클래스명을 넣어 ‘Domestic Cat을 관심종{where} {action}해 줘’처럼 입력해 주세요.")
     if (compact.rstrip("?.!。？") not in _KOREAN_CANDIDATES
             and not (_OBSERVATION_TERMS.search(compact) or _CONTROL_TERMS.search(compact))):
         raise ValueError("관심종 등록, 동물 출현 기록 조회, 자동 추적, 출현 알림만 요청할 수 있어요.")
@@ -166,7 +173,7 @@ class SpeciesClarification:
 
     def reply(self, prompt):
         choices = [
-            {"label": species_label(name),
+            {"species": name, "label": species_label(name),
              "message": _SPECIES_TOKEN.sub(
                  lambda match: name if match[0].casefold() == self.term else match[0], prompt)}
             for name in _KOREAN_CANDIDATES[self.term]

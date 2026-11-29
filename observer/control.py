@@ -150,12 +150,16 @@ class TrackingControl:
                 if not getattr(self.output, "motion_ready", True):
                     raise ValueError("서보를 사용하려면 측정한 보정 파일을 지정해 주세요.")
                 direction = payload.get("direction")
-                offsets = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
-                if not isinstance(direction, str) or direction not in offsets:
+                step = self.config.manual_step
+                positions = {
+                    "left": (self.pan - step, self.tilt), "right": (self.pan + step, self.tilt),
+                    "up": (self.pan, self.tilt - step), "down": (self.pan, self.tilt + step),
+                    "home": (self.config.pan_center, self.config.tilt_center),
+                }
+                if not isinstance(direction, str) or direction not in positions:
                     raise ValueError("카메라 이동 방향을 확인해 주세요.")
                 self._set(self.targets, False)
-                x, y = offsets[direction]
-                self._move(self.pan + x * self.config.manual_step, self.tilt + y * self.config.manual_step)
+                self._move(*positions[direction])
             else:
                 raise ValueError("지원하지 않는 제어 명령이에요.")
 

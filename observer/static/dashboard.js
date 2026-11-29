@@ -29,6 +29,7 @@ let pending;
 let period = "live";
 let historyRequest = 0;
 let recordRequest = 0;
+let speciesChoices = [];
 const photoDialog = find("#observation-photo");
 
 function formatTime(value) {
@@ -364,6 +365,10 @@ find("#agent-form").addEventListener("submit", async (event) => {
   const choices = find("#species-choices");
   const message = input.value.trim();
   if (!message) return;
+  const selected = speciesChoices.find((choice) => [choice.species, choice.label]
+    .some((name) => name?.toLowerCase() === message.toLowerCase()));
+  const requestMessage = selected?.message ?? message;
+  speciesChoices = [];
   const prompt = document.createElement("p");
   prompt.className = "prompt-sample";
   prompt.textContent = message;
@@ -377,10 +382,11 @@ find("#agent-form").addEventListener("submit", async (event) => {
   input.value = "";
   button.disabled = true;
   try {
-    const result = await request("/api/agent", {message});
+    const result = await request("/api/agent", {message: requestMessage});
     await revealAgentReply(answer, result.answer, conversation);
     announcement.textContent = result.answer;
-    const options = (result.species_choices ?? []).map((choice) => {
+    speciesChoices = result.species_choices ?? [];
+    const options = speciesChoices.map((choice) => {
       const option = document.createElement("button");
       option.type = "button";
       option.textContent = choice.label;
@@ -394,7 +400,7 @@ find("#agent-form").addEventListener("submit", async (event) => {
   } catch (error) {
     followAgentConversation(conversation, () => { answer.textContent = error.message; });
     announcement.textContent = error.message;
-    if (!input.value) input.value = message;
+    if (!input.value) input.value = requestMessage;
   } finally {
     button.disabled = false;
   }

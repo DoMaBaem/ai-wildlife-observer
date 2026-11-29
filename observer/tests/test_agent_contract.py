@@ -139,6 +139,33 @@ class ModelContractTest(unittest.TestCase):
         self.assertIn("관심종", reply["answer"])
         self.set_target.assert_called_once_with("Chicken")
 
+    def test_interest_wish_resumes_after_exact_class_confirmation(self):
+        pending = self.agent.request("고양이 관심종으로 등록하고싶은데")
+        self.assertEqual(pending["calls"], [])
+        choice = pending["species_choices"][0]
+        self.assertEqual(choice["species"], CAT)
+        self.assertEqual(choice["message"], "Domestic Cat 관심종으로 등록하고싶은데")
+        self.transport.assert_not_called()
+        self.transport.side_effect = [model_message(tool_response("set_target", {"species": CAT}))]
+        result = self.agent.request(choice["message"])
+        self.assertEqual([entry["name"] for entry in result["calls"]], ["set_target"])
+        self.set_target.assert_called_once_with(CAT)
+        self.set_tracking.assert_not_called()
+
+    def test_interest_wish_requires_an_affirmative_request_and_a_class(self):
+        for message in ("Domestic Cat 관심종으로 등록하고 싶지 않은데", "Domestic Cat 관심종에 추가하고 싶으면 어떻게 해?"):
+            with self.subTest(message=message), self.assertRaises(ValueError):
+                self.agent.request(message)
+        with self.assertRaisesRegex(ValueError, "어떤 종을 추가"):
+            self.agent.request("아니 추가해달라니까")
+        self.transport.assert_not_called()
+        self.set_target.assert_not_called()
+
+        self.transport.side_effect = [model_message(tool_response("remove_interest_species", {"species": [CAT]}))]
+        self.remove_interest_species.return_value = (CAT,)
+        self.agent.request("Domestic Cat을 관심종에서 빼고 싶어요")
+        self.remove_interest_species.assert_called_once_with((CAT,))
+
     def test_interest_species_removal_needs_confirmation_and_correct_tool(self):
         pending = self.agent.request("관심종에서 닭 지워줘")
         self.assertEqual(pending["calls"], [])
