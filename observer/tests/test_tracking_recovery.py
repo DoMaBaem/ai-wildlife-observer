@@ -50,6 +50,7 @@ class TrackingRecoveryTest(unittest.TestCase):
     def test_known_competitor_ambiguous_and_wrong_size_candidates_do_not_take_over(self):
         self.control.frame(0, [animal(2, confidence=0.99), animal(3)])
         self.control.frame(0.2, [animal(2)])
+        position = (self.control.pan, self.control.tilt)
         self.control.frame(1.3, [animal(3), animal(4, size=0.04), animal(5, x=0.1)])
         self.assertEqual(self.control.track_id, 2)
         self.assertEqual(self.control.mode, "searching")
@@ -57,9 +58,9 @@ class TrackingRecoveryTest(unittest.TestCase):
         self.assertEqual(self.control.track_id, 2)
         self.assertIsNone(self.control.frame(3.3, [animal(6)]))
         self.assertEqual(self.control.mode, "waiting")
-        self.assertEqual(self.control.pan, self.control.config.pan_center)
+        self.assertEqual((self.control.pan, self.control.tilt), position)
 
-    def test_manual_position_becomes_recovery_point_with_tracking_still_enabled(self):
+    def test_manual_move_keeps_tracking_enabled_and_loss_holds_the_tracked_position(self):
         with patch("observer.control.monotonic", return_value=0):
             self.control.command("move_camera", {"direction": "right"})
             self.control.command("move_camera", {"direction": "down"})
@@ -72,30 +73,38 @@ class TrackingRecoveryTest(unittest.TestCase):
         self.control.output.set_led.assert_called_with(False)
         self.assertEqual((self.control.pan, self.control.tilt), pose)
         self.assertEqual(self.control.frame(2, [detection])[0], 2)
-        self.assertNotEqual((self.control.pan, self.control.tilt), pose)
-        self.control.frame(3.1, [])
+        self.control.frame(2.3, [animal(2, x=0.9, y=0.7)])
+        tracked_position = (self.control.pan, self.control.tilt)
+        self.assertNotEqual(tracked_position, pose)
+        self.control.output.move.reset_mock()
+        self.control.frame(2.7, [])
+        self.assertEqual(self.control.mode, "occluded")
+        self.control.frame(3.4, [])
         self.assertEqual(self.control.mode, "searching")
-        self.control.frame(5.1, [])
-        self.assertEqual((self.control.pan, self.control.tilt), pose)
+        self.control.frame(5.4, [])
+        self.assertEqual((self.control.pan, self.control.tilt), tracked_position)
         self.assertEqual(self.control.mode, "waiting")
         self.assertTrue(self.control.enabled)
+        self.control.output.move.assert_not_called()
 
         self.control.command("move_camera", {"direction": "home"})
-        self.assertEqual(self.control.return_position, (90, 90))
+        self.assertEqual((self.control.pan, self.control.tilt), (90, 90))
         self.assertTrue(self.control.enabled)
 
-    def test_manual_position_set_before_enabling_tracking_is_retained(self):
+    def test_enable_from_manual_position_starts_tracking_and_holds_last_pose_on_loss(self):
         self.control.set_tracking("Domestic Cat", False)
         self.control.command("move_camera", {"direction": "left"})
         pose = (self.control.pan, self.control.tilt)
         self.control.set_tracking("Domestic Cat", True)
         self.assertEqual(self.control.frame(0, [animal(1)])[0], 1)
+        tracked_position = (self.control.pan, self.control.tilt)
+        self.assertNotEqual(tracked_position, pose)
         self.control.frame(4, [])
-        self.assertEqual((self.control.pan, self.control.tilt), pose)
+        self.assertEqual((self.control.pan, self.control.tilt), tracked_position)
 
     def test_axis_overrides_and_legacy_calibration(self):
         axis = dict(negative_deg=-30, positive_deg=30, negative_us=1000, home_us=1500, positive_us=2000)
-        settings = {"gain": 8, "max_step": 3, "dead_zone": 0.01}
+        settings = {"gain": 8, "max_step": 3, "dead_zone": 0.01, "search_step": 2}
         with TemporaryDirectory() as folder:
             path = Path(folder) / "calibration.json"
 

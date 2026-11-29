@@ -140,7 +140,7 @@ class ControlTest(unittest.TestCase):
             self.assertEqual([e["event_id"] for e in notices], [recorded[2], recorded[5]])
 
 
-    def test_tracking_keeps_id_and_centers_after_loss(self):
+    def test_tracking_keeps_id_and_holds_position_after_loss(self):
         output = DemoDevices(FIXTURE)
         control = TrackingControl(output, TrackingConfig(lost_seconds=1, search_seconds=2))
         self.assertTrue(output.led)
@@ -149,13 +149,14 @@ class ControlTest(unittest.TestCase):
         control.frame(0, [cat(1), cat(2, 0.8)])
         control.frame(0.2, [cat(1, 0.5, 0.76), cat(2, 0.99)])
         self.assertEqual(control.state()["track_id"], 1)
+        position = (control.pan, control.tilt)
         control.frame(0.4, [])
         self.assertEqual(control.state()["mode"], "occluded")
         control.frame(1.4, [])
         self.assertEqual(control.state()["mode"], "searching")
         control.frame(3.4, [])
         self.assertEqual(control.state()["mode"], "waiting")
-        self.assertEqual(control.state()["pan_deg"], 90)
+        self.assertEqual((control.pan, control.tilt), position)
 
     def test_duplicate_mqtt_request_does_not_move_again(self):
         with TemporaryDirectory() as folder:

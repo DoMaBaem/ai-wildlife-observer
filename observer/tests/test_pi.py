@@ -68,7 +68,7 @@ class PiHardwareTest(unittest.TestCase):
             channel.close()
             self.assertEqual((node / "enable").read_text(), "0")
 
-    def test_pulse_calibration_keeps_one_sided_tilt_in_range_and_returns_home(self):
+    def test_pulse_calibration_keeps_tilt_in_range_and_holds_the_last_tracked_position(self):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "calibration.json"
             path.write_text(json.dumps({
@@ -95,11 +95,12 @@ class PiHardwareTest(unittest.TestCase):
         self.assertTrue(all(2100 <= call.args[0] <= 2375 for call in tilt.pulse.call_args_list))
         control.command("toggle_auto", {})
         control.frame(1.0, [Detection(1, "Domestic Cat", .9, (.4, .05, .6, .25))])
-        self.assertGreater(control.state()["tilt_us"], 2100)
+        tracked_tilt = control.state()["tilt_us"]
+        self.assertGreater(tracked_tilt, 2100)
         control.frame(5.0, [])
         self.assertEqual(control.state()["mode"], "waiting")
-        self.assertEqual(control.state()["tilt_us"], 2100)
-        tilt.pulse.assert_called_with(2100)
+        self.assertEqual(control.state()["tilt_us"], tracked_tilt)
+        tilt.pulse.assert_called_with(tracked_tilt)
         control.command("toggle_auto", {})
         self.assertEqual(output.set_led.call_args_list, [call(True), call(False), call(True)])
 

@@ -90,11 +90,12 @@ def load_calibration(path):
         axis_type = PulseAxis if use_pulses else Axis
         axes = {name: axis_type(**values[name]) for name in CHANNEL}
         pan, tilt = axes["pan"], axes["tilt"]
-        tuning = {"gain": 100.0, "max_step": 25.0, "manual_step": 25.0, "search_step": 6.0} if use_pulses else {}
+        tuning = {"gain": 100.0, "max_step": 25.0, "manual_step": 25.0} if use_pulses else {}
         settings = values.get("tracking", {})
         if not isinstance(settings, dict):
             raise TypeError("tracking must be an object")
         tuning.update(settings)
+        tuning.pop("search_step", None)  # Accept calibration files from before stationary recovery.
         config = TrackingConfig(
             pan_center=pan.center, tilt_center=tilt.center,
             pan_bounds=pan.bounds, tilt_bounds=tilt.bounds,
@@ -103,7 +104,7 @@ def load_calibration(path):
         )
     except (KeyError, TypeError) as error:
         raise ValueError("Invalid calibration file. Use deploy/pi/calibration.example.json.") from error
-    shared = (config.gain, config.max_step, config.manual_step, config.search_step,
+    shared = (config.gain, config.max_step, config.manual_step,
               config.lost_seconds, config.search_seconds, config.dead_zone)
     overrides = (config.pan_gain, config.tilt_gain, config.pan_max_step, config.tilt_max_step,
                  config.pan_dead_zone, config.tilt_dead_zone)

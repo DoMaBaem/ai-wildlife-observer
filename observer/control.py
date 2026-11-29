@@ -26,7 +26,6 @@ class TrackingConfig:
     tilt_dead_zone: float | None = None
     pan_max_step: float | None = None
     tilt_max_step: float | None = None
-    search_step: float = 1.0
     pulse_directions: tuple[int, int] | None = None
 
     def correction(self, offset, axis):
@@ -54,7 +53,6 @@ class TrackingControl:
         self.mode = "off"
         self.pan = config.pan_center
         self.tilt = config.tilt_center
-        self.return_position = (self.pan, self.tilt)
         self.manual_until = 0.0
         self.track_id = None
         self.tracked_species = None
@@ -62,7 +60,6 @@ class TrackingControl:
         self.last_center = None
         self.last_box = None
         self.other_ids = set()
-        self.search_step = (0.0, 0.0)
         self.camera_ok = False
         self.output.set_led(True)
 
@@ -89,7 +86,6 @@ class TrackingControl:
         self.tracked_species = None
         self.last_box = None
         self.other_ids.clear()
-        self.search_step = (0.0, 0.0)
 
     def _move(self, pan, tilt):
         pan = _clamp(pan, self.config.pan_bounds)
@@ -178,7 +174,6 @@ class TrackingControl:
                 if not isinstance(direction, str) or direction not in positions:
                     raise ValueError("카메라 이동 방향을 확인해 주세요.")
                 self._move(*positions[direction])
-                self.return_position = (self.pan, self.tilt)
                 if self.enabled:
                     self._forget_target()
                     self.manual_until = monotonic() + MANUAL_HOLD_SECONDS
@@ -222,10 +217,7 @@ class TrackingControl:
                 self.mode = "occluded"
             elif now - self.last_seen < self.config.lost_seconds + self.config.search_seconds:
                 self.mode = "searching"
-                x, y = self.search_step
-                self._move(self.pan + x, self.tilt + y)
             else:
-                self._move(*self.return_position)
                 self._forget_target()
                 self.mode = "waiting"
             return None
@@ -251,11 +243,6 @@ class TrackingControl:
 
     def _follow(self, detection, now):
         x, y = detection.center
-        if self.last_center is not None:
-            dx, dy = x - self.last_center[0], y - self.last_center[1]
-            if abs(dx) + abs(dy) > 0.002:
-                step = self.config.search_step
-                self.search_step = (_clamp(dx * 20, (-1, 1)) * step, _clamp(dy * 20, (-1, 1)) * step)
         self.last_center = (x, y)
         self.last_box = detection.box
         self.track_id, self.last_seen, self.mode = detection.track_id, now, "tracking"
