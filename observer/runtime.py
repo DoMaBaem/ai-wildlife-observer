@@ -97,8 +97,6 @@ class Observer:
                                        save_interest_species=store.save_interest_species)
         self.frame_period, self.sample_period = frame_period, sample_period
         self.frames = LatestFrame()
-        self.detection_frames = LatestFrame()
-        self.independent_preview = False
         self.run_id = uuid4().hex
         self.stopping = Event()
         self.threads = []
@@ -108,11 +106,6 @@ class Observer:
         self.command_latencies = deque(maxlen=30)
         self.publish = lambda topic, payload: None
         self.lock = RLock()
-
-    def publish_preview(self, jpeg):
-        with self.lock:
-            if not self.control.enabled:
-                self.frames.publish(jpeg)
 
     def snapshot(self):
         with self.lock:
@@ -197,7 +190,6 @@ class Observer:
     def stop(self):
         self.stopping.set()
         self.frames.close()
-        self.detection_frames.close()
         for thread in self.threads:
             thread.join()
 
@@ -230,6 +222,10 @@ class Observer:
                 events = self.store.record_frame(self.run_id, at, detections, raw, tracked, use_pulses=use_pulses)
                 with self.lock:
                     for event in events:
+                        species = event["species"]
+                        if not (state["auto_enabled"] and species in state["interest_species"]
+                                and self.control.enabled and species in self.control.targets):
+                            continue
                         self.appearances.append(event)
                         self.publish("appearance", event)
                 if detections:
@@ -237,10 +233,7 @@ class Observer:
                     annotated = jpeg_bytes(image)
                 else:
                     annotated = raw
-                self.detection_frames.publish(annotated)
-                with self.lock:
-                    if not self.independent_preview or (state["auto_enabled"] and self.control.enabled):
-                        self.frames.publish(annotated if state["auto_enabled"] else raw)
+                self.frames.publish(annotated)
             except Exception:
                 with self.lock:
                     if self.control.state()["mode"] != "camera_error":

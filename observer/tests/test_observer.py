@@ -104,6 +104,42 @@ class StoreTest(unittest.TestCase):
 
 
 class ControlTest(unittest.TestCase):
+    def test_tracking_switch_gates_appearance_alerts_but_keeps_recording(self):
+        with TemporaryDirectory() as directory:
+            store = Store(Path(directory))
+            devices = DemoDevices(FIXTURE)
+            observer = Observer(store, devices)
+            notices = []
+            observer.publish = lambda topic, event: notices.append(event) if topic == "appearance" else None
+            store.set_alert(CAT, True)
+            store.set_alert(RACCOON, True)
+            observer.agent_set_target(CAT)
+
+            def frame(*detections):
+                def capture(state):
+                    observer.stopping.set()
+                    return devices.scene.copy(), list(detections)
+                devices.frame = capture
+                observer.stopping.clear()
+                observer._camera_loop()
+
+            frame(cat(1))
+            observer.agent_tracking(CAT, True)
+            frame(cat(1))
+            frame(cat(2), Detection(3, RACCOON, 0.9, (0.1, 0.2, 0.3, 0.4)))
+            frame(cat(2))
+            observer.command({"request_id": "off", "action": "set_auto", "enabled": False})
+            frame(cat(4))
+            observer.agent_tracking(CAT, True)
+            frame(cat(4), cat(5))
+            self.assertEqual([e["species"] for e in notices], [CAT, CAT])
+            self.assertEqual(list(observer.appearances), notices)
+            with store.connect() as db:
+                recorded = dict(db.execute("SELECT track_id, observation_events_id FROM observation_events"))
+            self.assertEqual(set(recorded), {1, 2, 3, 4, 5})
+            self.assertEqual([e["event_id"] for e in notices], [recorded[2], recorded[5]])
+
+
     def test_tracking_keeps_id_and_centers_after_loss(self):
         output = DemoDevices(FIXTURE)
         control = TrackingControl(output, TrackingConfig(lost_seconds=1, search_seconds=2))

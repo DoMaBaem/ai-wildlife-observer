@@ -133,20 +133,6 @@ class PiDevices:
                 opening.callback(self.servos.close)
             self.resources = opening.pop_all()
 
-    def start_preview_stream(self, publish):
-        from picamera2.encoders import JpegEncoder
-        from picamera2.outputs import Output
-
-        class PreviewOutput(Output):
-            def outputframe(self, frame, keyframe=True, timestamp=None, packet=None, audio=False):
-                if self.recording and not audio:
-                    publish(bytes(frame))
-
-        encoder = JpegEncoder(num_threads=1, q=88, colour_subsampling="444")
-        self.camera.start_encoder(encoder, PreviewOutput(), name="main")
-        self.resources.callback(self.camera.stop_encoder, encoder)
-        return True
-
     def set_led(self, on):
         self.led.value = on
 

@@ -64,7 +64,6 @@ def main():
         observer = Observer(Store(data_dir), devices, config=config,
                             frame_period=0.01 if pi else 0.15)
         if pi:
-            observer.independent_preview = devices.start_preview_stream(observer.publish_preview)
             devices.button.when_pressed = observer.button_pressed
         use_mqtt = pi or args.mqtt
         app = create_app(observer, mqtt_ws_port=args.mqtt_ws_port if use_mqtt else None, pi=pi,

@@ -9,7 +9,8 @@ except ModuleNotFoundError as error:
         raise
     create_app = None
 
-from observer.runtime import DemoDevices, Observer
+from observer.domain import Detection
+from observer.runtime import DemoDevices, Observer, jpeg_bytes
 from observer.store import Store
 
 
@@ -19,6 +20,11 @@ class DashboardTest(unittest.TestCase):
         with TemporaryDirectory() as folder:
             fixture = Path(__file__).resolve().parents[1] / "static" / "demo-scene.jpg"
             observer = Observer(Store(Path(folder)), DemoDevices(fixture), frame_period=0.025)
+            animal = Detection(1, "Domestic Cat", 0.91, (0.20, 0.25, 0.70, 0.75))
+            image = observer.devices.scene
+            observer.devices.frame = lambda state: (image.copy(), [animal])
+            expected = image.copy()
+            observer._draw_detections(expected, [animal], None)
             observer.start()
             try:
                 client = create_app(observer).test_client()
@@ -29,7 +35,7 @@ class DashboardTest(unittest.TestCase):
                 self.assertNotIn(b'id="species"', page.data)
                 self.assertIn(b'id="target-species"', page.data)
                 self.assertIn(b'id="agent-conversation"', page.data)
-                self.assertIn(b'src="/video?view=detections"', client.get("/?view=detections").data)
+                self.assertIn(b'src="/video"', client.get("/?view=detections").data)
                 self.assertFalse(observer.control.enabled)
                 with client.get("/video?view=detections", buffered=False) as annotated:
                     self.assertIn(b"image/jpeg", next(iter(annotated.response)))
@@ -40,7 +46,9 @@ class DashboardTest(unittest.TestCase):
                 try:
                     packet = next(iter(video.response))
                     self.assertTrue(packet.startswith(b"--frame\r\nContent-Type: image/jpeg"))
-                    self.assertIn(b"\xff\xd8", packet)
+                    _, jpeg = packet.split(b"\r\n\r\n", 1)
+                    self.assertEqual(jpeg.removesuffix(b"\r\n"), jpeg_bytes(expected))
+                    self.assertFalse(observer.control.enabled)
                 finally:
                     video.close()
                 registration = client.post("/api/agent", json={"message": "Domestic Cat을 관심종으로 등록해 줘"})
