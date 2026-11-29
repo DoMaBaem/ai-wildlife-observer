@@ -5,6 +5,9 @@ from PIL import Image
 from .domain import Detection, SPECIES
 
 
+DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[1] / "model_development" / "models" / "best_ncnn_model"
+
+
 def is_obscured_detection(image, bounds):
     left, top, right, bottom = bounds
     if (right - left) * (bottom - top) < 0.75:

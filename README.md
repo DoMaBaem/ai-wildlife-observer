@@ -8,8 +8,7 @@
 | --- | --- |
 | [observer/](observer/) | `python -m observer`로 시작하는 통합 앱. `observer/__main__.py`가 장치, MQTT 클라이언트, Flask를 연결한다. |
 | [deploy/pi/](deploy/pi/) | 파이 설치와 실행 명령, 현장 시험 결과, [시연 장치의 실측 보정 JSON](deploy/pi/calibration.measured.json). |
-| [models/](models/) | 학습된 모델. 파이 실행에 사용하는 모델은 `models/best_ncnn_model/`에 있다. |
-| [model_development/](model_development/) | 모델 개발 자료. `training/`은 학습 노트북, `evaluation/`은 평가 결과, `scripts/`는 NCNN 변환과 시연 사진 준비를 맡는다. |
+| [model_development/](model_development/) | `training/`은 학습 노트북, `evaluation/`은 평가 결과, `scripts/`는 NCNN 변환과 시연 사진 준비를 맡는다. `models/`에는 학습된 가중치와 파이에서 불러오는 NCNN 모델이 있다. |
 | [.github/workflows/](.github/workflows/) | GitHub Actions 테스트와 모델 변환 설정. |
 
 보고서에 실행 코드를 첨부할 때는 시연에 사용한 Git 커밋과 `observer/`, `deploy/pi/`를 함께 기록한다. 학습을 설명할 때는 `model_development/training/`과 `model_development/evaluation/`을 참고한다. SQLite, 관측 사진, Qwen 모델 캐시는 실행 환경의 `observer-data/`에 저장된다.
@@ -46,7 +45,7 @@ python -m pip install -r observer/requirements-video.txt
 python -m observer --video-file example.mp4 --data-dir observer-data/video
 ```
 
-기본 모델 경로는 `models/best_ncnn_model`이다. YOLO26n NCNN과 ByteTrack을 동영상 프레임에 적용하며 센서와 서보 출력은 모의 입력으로 유지한다.
+기본 모델 경로는 `model_development/models/best_ncnn_model`이다. YOLO26n NCNN과 ByteTrack을 동영상 프레임에 적용하며 센서와 서보 출력은 모의 입력으로 유지한다.
 
 ### MQTT 또는 Qwen 연결
 
@@ -73,7 +72,7 @@ python -m unittest discover -s observer/tests -v
 
 ## 검출 성능
 
-최종 PyTorch 체크포인트 `models/best.pt`를 입력 크기 640으로 평가했다. 지표는 21개 클래스의 전체 결과이며 값이 클수록 좋다.
+최종 PyTorch 체크포인트 `model_development/models/best.pt`를 입력 크기 640으로 평가했다. 지표는 21개 클래스의 전체 결과이며 값이 클수록 좋다.
 
 | 데이터 | 이미지 | 정답 박스 | Precision | Recall | mAP@0.50 | mAP@0.50:0.95 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -96,13 +95,13 @@ python -m unittest discover -s observer/tests -v
 
 ```bash
 python -m pip install -r requirements-export.txt
-python model_development/scripts/export_ncnn.py models/best.pt
+python model_development/scripts/export_ncnn.py model_development/models/best.pt
 ```
 
-내보낸 `models/best_ncnn_model/` 폴더 전체를 Raspberry Pi에 복사한다. 해당 폴더의 `.param`, `.bin`, `metadata.yaml`을 함께 둔다. Raspberry Pi에서 Ultralytics와 NCNN을 설치한 환경에서 아래처럼 이미지 한 장을 테스트할 수 있다.
+내보낸 `model_development/models/best_ncnn_model/` 폴더 전체를 Raspberry Pi 저장소의 같은 경로에 둔다. 해당 폴더의 `.param`, `.bin`, `metadata.yaml`을 함께 둔다. Raspberry Pi에서 Ultralytics와 NCNN을 설치한 환경에서 아래처럼 이미지 한 장을 테스트할 수 있다.
 
 ```bash
-yolo predict model=models/best_ncnn_model source=example.jpg imgsz=640 device=cpu
+yolo predict model=model_development/models/best_ncnn_model source=example.jpg imgsz=640 device=cpu
 ```
 
 [Ultralytics NCNN 내보내기 문서](https://docs.ultralytics.com/integrations/ncnn)

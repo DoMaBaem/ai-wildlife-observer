@@ -62,12 +62,11 @@ jobs:
       - name: Run the shipped detector and tracker on two successive frames
         run: |
           python - <<'PY'
-          from pathlib import Path
           import cv2
-          from observer.vision import WildlifeDetector
+          from observer.vision import DEFAULT_MODEL_DIR, WildlifeDetector
 
           frame = cv2.imread("observer/static/demo-scene.jpg")
-          detector = WildlifeDetector(Path("models/best_ncnn_model"))
+          detector = WildlifeDetector(DEFAULT_MODEL_DIR)
           image, first = detector.detect(frame)
           _, second = detector.detect(frame.copy())
           print("Frame size", image.size, "detections", first, second)

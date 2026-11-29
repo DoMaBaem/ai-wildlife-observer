@@ -6,6 +6,7 @@ from pathlib import Path
 from .mqtt import MqttBridge
 from .runtime import DemoDevices, Observer
 from .store import Store
+from .vision import DEFAULT_MODEL_DIR
 from .web import create_app
 
 
@@ -28,7 +29,7 @@ def main():
     parser.add_argument("--rotate-180", action="store_true", help="Rotate the physical camera input by 180 degrees")
     parser.add_argument("--manual-light-cs", action="store_true",
                         help="Select the MCP3202 with BCM12 when SPI0 CS0 is still on BCM8")
-    parser.add_argument("--model", type=Path, default=Path("models/best_ncnn_model"))
+    parser.add_argument("--model", type=Path, default=DEFAULT_MODEL_DIR)
     args = parser.parse_args()
     pi = not args.demo and args.video_file is None
     data_dir = args.data_dir or Path("observer-data")

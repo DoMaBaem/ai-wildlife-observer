@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import ncnn
 import torch
@@ -7,9 +9,10 @@ def test_inference():
     in0 = torch.rand(1, 3, 640, 640, dtype=torch.float)
     out = []
 
+    model_dir = Path(__file__).resolve().parent
     with ncnn.Net() as net:
-        net.load_param("/home/runner/work/_temp/ncnn-export-x10bqosl/best_ncnn_model/model.ncnn.param")
-        net.load_model("/home/runner/work/_temp/ncnn-export-x10bqosl/best_ncnn_model/model.ncnn.bin")
+        net.load_param(str(model_dir / "model.ncnn.param"))
+        net.load_model(str(model_dir / "model.ncnn.bin"))
 
         with net.create_extractor() as ex:
             ex.input("in0", ncnn.Mat(in0.squeeze(0).numpy()).clone())
