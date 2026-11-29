@@ -25,6 +25,11 @@ class DashboardTest(unittest.TestCase):
                 page = client.get("/")
                 self.assertEqual(page.status_code, 200)
                 self.assertIn(b"/video", page.data)
+                self.assertIn(b'src="/video?view=detections"', client.get("/?view=detections").data)
+                self.assertFalse(observer.control.enabled)
+                with client.get("/video?view=detections", buffered=False) as annotated:
+                    self.assertIn(b"image/jpeg", next(iter(annotated.response)))
+                self.assertFalse(observer.control.enabled)
                 with client.get("/static/dashboard.js") as script:
                     self.assertEqual(script.status_code, 200)
                 video = client.get("/video", buffered=False)

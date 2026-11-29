@@ -30,7 +30,8 @@ def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모
 
     @app.get("/video")
     def video():
-        return Response(observer.frames.stream(), content_type="multipart/x-mixed-replace; boundary=frame",
+        frames = observer.detection_frames if request.args.get("view") == "detections" else observer.frames
+        return Response(frames.stream(), content_type="multipart/x-mixed-replace; boundary=frame",
                         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @app.get("/observations/images/<filename>")

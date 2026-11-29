@@ -96,6 +96,7 @@ class Observer:
         self.control = TrackingControl(devices, config or TrackingConfig())
         self.frame_period, self.sample_period = frame_period, sample_period
         self.frames = LatestFrame()
+        self.detection_frames = LatestFrame()
         self.independent_preview = False
         self.run_id = uuid4().hex
         self.stopping = Event()
@@ -183,6 +184,7 @@ class Observer:
     def stop(self):
         self.stopping.set()
         self.frames.close()
+        self.detection_frames.close()
         for thread in self.threads:
             thread.join()
 
@@ -213,11 +215,15 @@ class Observer:
                     for event in events:
                         self.appearances.append(event)
                         self.publish("appearance", event)
-                if state["auto_enabled"] and detections:
+                if detections:
                     self._draw_detections(image, detections, state["track_id"])
+                    annotated = jpeg_bytes(image)
+                else:
+                    annotated = raw
+                self.detection_frames.publish(annotated)
                 with self.lock:
                     if not self.independent_preview or (state["auto_enabled"] and self.control.enabled):
-                        self.frames.publish(jpeg_bytes(image) if state["auto_enabled"] and detections else raw)
+                        self.frames.publish(annotated if state["auto_enabled"] else raw)
             except Exception:
                 with self.lock:
                     if self.control.state()["mode"] != "camera_error":

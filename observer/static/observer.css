@@ -22,3 +22,5 @@
 [hidden] { display:none !important; }
 :disabled { cursor:not-allowed; opacity:.58; }
 @media(max-width:720px) { .sensor-grid { grid-template-columns:1fr; } }
+
+.camera-head a { color: #fff; text-underline-offset: .2em; }
