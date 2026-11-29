@@ -36,6 +36,12 @@ dtoverlay=pwm-2chan,pin=18,func=2,pin2=13,func2=4
 
 ## 3. 브로커와 앱 시작
 
+설치와 보정이 끝난 시연 파이에서는 저장소 루트에서 `./deploy/pi/run-demo.sh` 한 줄로 시작한다. 홈의 `~/mos.conf`를 사용하는 Mosquitto, 로컬 Qwen, 실측 보정 파일을 적용한 Flask 앱이 순서대로 준비되고 마지막에 접속 주소가 출력된다. 앱이 새로 시작될 때 팬·틸트가 보정 원점으로 이동한다. 재부팅 뒤 PWM 핀 설정이 빠져 있으면 같은 명령에서 sudo 비밀번호를 요청한다. 실행 중인 시연 서비스는 다시 사용한다.
+
+시연을 마치면 `./deploy/pi/run-demo.sh stop`을 실행한다. 기본 관측 데이터는 `observer-data/pi-demo`를 사용한다. 별도 시연 데이터를 사용하려면 시작 명령에 `WILDLIFE_DATA_DIR=/경로`를 지정한다. 실행 로그는 `journalctl --user -u wildlife-observer-demo.service`에서 확인한다.
+
+### 개별 실행과 진단
+
 이 시연 파이에서는 홈 디렉터리의 Mosquitto 설정을 사용한다. 브로커가 이미 두 포트에서 실행 중이면 그대로 둔다. 꺼져 있을 때는 첫 번째 터미널에서 다음 명령을 실행한다.
 
 ```bash

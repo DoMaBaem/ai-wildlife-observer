@@ -45,6 +45,7 @@ jobs:
           node --test observer/tests/dashboard.test.mjs
           bash -n deploy/pi/setup.sh
           bash -n deploy/pi/run-qwen.sh
+          bash -n deploy/pi/run-demo.sh
 
   vision:
     runs-on: ubuntu-latest
