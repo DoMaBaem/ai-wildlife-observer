@@ -54,7 +54,10 @@ class PiHardwareTest(unittest.TestCase):
             for name, value in {"enable": "0", "period": "0", "duty_cycle": "0",
                                 "polarity": "normal"}.items():
                 (node / name).write_text(value)
-            channel = PWMChannel(chip, 1)
+            with (patch("observer.pwm.os.access", side_effect=[False, True, True, True, True]),
+                  patch("observer.pwm.sleep") as wait_for_access):
+                channel = PWMChannel(chip, 1)
+            wait_for_access.assert_called_once_with(0.02)
             channel.pulse(1475)
             self.assertEqual((node / "period").read_text(), "20000000")
             self.assertEqual((node / "duty_cycle").read_text(), "1475000")

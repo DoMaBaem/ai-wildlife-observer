@@ -2,6 +2,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 import json
 import math
+import os
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -90,7 +91,9 @@ class PWMChannel:
             self.owned = True
         try:
             deadline = monotonic() + 2
-            while not (self.path / "enable").exists() and monotonic() < deadline:
+            # Group write access is granted after export by the GPIO udev rule.
+            controls = ("enable", "period", "duty_cycle", "polarity")
+            while not all(os.access(self.path / name, os.W_OK) for name in controls) and monotonic() < deadline:
                 sleep(0.02)
             if (self.path / "enable").read_text().strip() == "1":
                 raise RuntimeError(f"PWM{channel} is already in use.")
