@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>생태 관측 시스템</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='observer.css') }}">
+  <script defer src="{{ url_for('static', filename='vendor/chart.umd.js') if pi else 'https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.js' }}"></script>
+  {% if mqtt_ws_port %}
+  <script defer src="{{ url_for('static', filename='vendor/paho-mqtt.min.js') if pi else 'https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.1.0/paho-mqtt.min.js' }}"></script>
+  {% endif %}
+  <script type="module" src="{{ url_for('static', filename='dashboard.js') }}"></script>
+</head>
+<body data-mqtt-port="{{ mqtt_ws_port or '' }}" data-device="{{ '라즈베리파이' if pi else '개발 모드' }}">
+<header class="masthead">
+  <div class="wrap">
+    <a class="brand" href="#live"><span class="brand-mark" aria-hidden="true"><span></span></span>생태 관측 시스템</a>
+    <nav aria-label="대시보드 메뉴">
+      <a href="#live" aria-current="location">실시간 관측</a>
+      <a href="#environment">환경 센서</a>
+      <a href="#records">관측 기록</a>
+    </nav>
+    <span class="preview-status" id="connection" role="status">연결 중</span>
+  </div>
+</header>
+<main class="wrap" id="live">
+  <div class="intro">
+    <h1>실시간 관측</h1>
+    <span class="mode" id="mode" data-mode="off" role="status">연결 중</span>
+  </div>
+  <div class="stage">
+    <section class="camera" aria-labelledby="camera-title">
+      <div class="camera-head"><h2 id="camera-title">카메라 피드</h2><span>{{ camera_label }}</span></div>
+      <figure class="frame"><img src="{{ url_for('video') }}" alt="관측 카메라 영상"></figure>
+      <div class="camera-footer"><span id="camera-state">프레임 대기 중</span><span class="mono" id="angles"></span></div>
+    </section>
+    <aside class="console">
+      <section class="controls" aria-labelledby="control-title">
+        <h2 id="control-title">추적 제어</h2>
+        <label class="control-line">관심종
+          <select class="select" id="species" disabled>
+            <option value="">선택 없음</option>
+            {% for name, label in species.items() %}<option value="{{ name }}">{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+        <div class="control-line"><span>자동 추적</span><button class="toggle" id="toggle" type="button" aria-label="자동 추적" aria-pressed="false" disabled>꺼짐</button></div>
+        <p class="manual-label">카메라 방향</p>
+        <div class="direction">
+          <button type="button" aria-label="왼쪽으로 이동" data-direction="left" disabled>←</button>
+          <button type="button" aria-label="위로 이동" data-direction="up" disabled>↑</button>
+          <button type="button" aria-label="아래로 이동" data-direction="down" disabled>↓</button>
+          <button type="button" aria-label="오른쪽으로 이동" data-direction="right" disabled>→</button>
+        </div>
+        <p class="small-status" id="command-feedback" role="status"></p>
+        <p class="small-status" id="appearance" role="status"></p>
+      </section>
+      <section class="agent" aria-labelledby="agent-title">
+        <header><span class="agent-mark" aria-hidden="true"></span><h2 id="agent-title">관측 에이전트</h2><span class="provider">{{ agent_provider }}</span></header>
+        <div class="conversation">
+          <p class="prompt-sample" id="prompt" hidden></p>
+          <p class="reply" id="answer" role="status">동물 추적, 관측 기록 조회, 출현 알림을 요청할 수 있어요.</p>
+        </div>
+        <form id="agent-form">
+          <input name="message" aria-label="자연어 요청" placeholder="오늘 고양이 몇 번 나왔어?" maxlength="500" required>
+          <button class="send" type="submit">보내기</button>
+        </form>
+      </section>
+    </aside>
+  </div>
+  <section class="environment" id="environment" aria-labelledby="environment-title">
+    <div class="section-head">
+      <h2 id="environment-title">환경 센서</h2>
+      <div class="range-group" aria-label="센서 조회 기간">
+        {% for period, label in [('live','실시간'), ('day','일별'), ('week','주별'), ('month','월별')] %}
+        <button type="button" data-period="{{ period }}" aria-pressed="{{ 'true' if period == 'live' else 'false' }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+    </div>
+    <p id="sensor-feedback" class="small-status" role="status"></p>
+    <div class="sensor-grid">
+      {% for key, label, unit in [('temperature_c','온도','°C'), ('humidity_pct','습도','%'), ('light_adc','상대 밝기','%')] %}
+      <article class="sensor" data-sensor="{{ key }}">
+        <h3>{{ label }}</h3>
+        <p class="value"><span data-value>–</span> <small>{{ unit }}</small></p>
+        <div class="chart-wrap"><canvas aria-label="{{ label }} 변화 그래프" role="img"></canvas></div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  <section class="records" id="records" aria-labelledby="records-title">
+    <div class="section-head">
+      <h2 id="records-title" tabindex="-1">관측 기록</h2>
+      <form id="records-form" class="record-filters">
+        <input type="date" name="date" aria-label="관측 날짜" required>
+        <select class="select" name="species" aria-label="관측 동물 종류">
+          <option value="">전체 동물</option>
+          {% for name, label in species.items() %}<option value="{{ name }}">{{ label }}</option>{% endfor %}
+        </select>
+        <button type="submit">조회</button>
+      </form>
+    </div>
+    <p id="records-summary" class="small-status"></p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th scope="col">동물</th><th scope="col">최초 관측</th><th scope="col">마지막 관측</th><th scope="col">신뢰도</th><th scope="col">자동 추적</th><th scope="col">사진</th></tr></thead>
+        <tbody id="observation-list"></tbody>
+      </table>
+    </div>
+    <p id="records-feedback" class="small-status" role="status"></p>
+    <dialog id="observation-photo" aria-labelledby="photo-title">
+      <header>
+        <h3 id="photo-title">관측 사진</h3>
+        <form method="dialog"><button type="submit" autofocus>닫기</button></form>
+      </header>
+      <img id="photo-image" alt="">
+    </dialog>
+  </section>
+</main>
+</body>
+</html>

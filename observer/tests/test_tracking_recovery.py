@@ -1,0 +1,78 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock
+
+from observer.control import TrackingConfig, TrackingControl
+from observer.domain import Detection
+from observer.pwm import load_calibration
+
+
+def animal(track_id, x=0.65, y=0.5, size=0.16, confidence=0.8, species="Domestic Cat"):
+    half = size / 2
+    return Detection(track_id, species, confidence, (x - half, y - half, x + half, y + half))
+
+
+class TrackingRecoveryTest(unittest.TestCase):
+    def setUp(self):
+        self.control = TrackingControl(Mock(), TrackingConfig(lost_seconds=1, search_seconds=2))
+        self.control.set_tracking("Domestic Cat", True)
+
+    def test_matching_original_id_has_priority_and_early_replacement_waits(self):
+        self.control.frame(0, [animal(2)])
+        self.assertIsNone(self.control.frame(0.4, [animal(3)]))
+        self.assertEqual(self.control.mode, "occluded")
+        result = self.control.frame(1.2, [animal(3, confidence=0.99), animal(2)])
+        self.assertEqual(result[0], 2)
+
+    def test_recovers_one_nearby_replacement_without_homing(self):
+        self.control.frame(0, [animal(2)])
+        self.control.frame(0.4, [])
+        result = self.control.frame(1.2, [animal(4, x=0.7), animal(5, x=0.25), animal(6, species="Dog")])
+        self.assertEqual(result[0], 4)
+        self.assertEqual(self.control.mode, "tracking")
+        self.assertNotEqual(self.control.pan, self.control.config.pan_center)
+
+    def test_known_competitor_ambiguous_and_wrong_size_candidates_do_not_take_over(self):
+        self.control.frame(0, [animal(2, confidence=0.99), animal(3)])
+        self.control.frame(0.2, [animal(2)])
+        self.control.frame(1.3, [animal(3), animal(4, size=0.04), animal(5, x=0.1)])
+        self.assertEqual(self.control.track_id, 2)
+        self.assertEqual(self.control.mode, "searching")
+        self.control.frame(1.5, [animal(6), animal(7)])
+        self.assertEqual(self.control.track_id, 2)
+        self.assertIsNone(self.control.frame(3.3, [animal(6)]))
+        self.assertEqual(self.control.mode, "waiting")
+        self.assertEqual(self.control.pan, self.control.config.pan_center)
+
+    def test_axis_overrides_and_legacy_calibration(self):
+        axis = dict(negative_deg=-30, positive_deg=30, negative_us=1000, home_us=1500, positive_us=2000)
+        settings = {"gain": 8, "max_step": 3, "dead_zone": 0.01}
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "calibration.json"
+
+            def read_config():
+                path.write_text(json.dumps({"pan": axis, "tilt": axis, "tracking": settings}))
+                return load_calibration(path)[1]
+
+            legacy = read_config()
+            self.assertEqual(legacy.correction(0.2, "pan"), legacy.correction(0.2, "tilt"))
+            settings.update(pan_gain=20, pan_max_step=2, tilt_dead_zone=0.25)
+            control = TrackingControl(Mock(), read_config())
+            control.set_tracking("Domestic Cat", True)
+            control.frame(0, [animal(1, x=0.7, y=0.7)])
+            self.assertEqual((control.pan, control.tilt), (2, 0))
+            settings["pan_max_step"] = 0
+            self.assertEqual(read_config().correction(0.2, "pan"), 0)
+            for field, invalid in (("pan_gain", -1), ("tilt_dead_zone", 0.5), ("pan_max_step", False)):
+                with self.subTest(field=field):
+                    prior = settings.get(field)
+                    settings[field] = invalid
+                    with self.assertRaises(ValueError):
+                        read_config()
+                    settings[field] = prior
+
+
+if __name__ == "__main__":
+    unittest.main()

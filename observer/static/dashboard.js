@@ -1,0 +1,347 @@
+import {LiveSensorHistory} from "./live-history.mjs";
+
+const find = (selector) => document.querySelector(selector);
+const all = (selector) => [...document.querySelectorAll(selector)];
+const wsPort = document.body.dataset.mqttPort;
+const species = find("#species");
+const toggle = find("#toggle");
+const commandFeedback = find("#command-feedback");
+const speciesLabels = new Map([...species.options].map((option) => [option.value, option.textContent]));
+const timeKst = new Intl.DateTimeFormat("ko-KR", {
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Seoul"
+});
+const dateKst = new Intl.DateTimeFormat("sv-SE", {
+  year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Seoul"
+});
+const modes = {
+  off: "자동 추적 꺼짐", waiting: "관심종 대기 중", occluded: "대상 일시 가림",
+  tracking: "자동 추적 중", searching: "대상 재탐색 중", camera_error: "카메라 오류"
+};
+const sensorCards = all("[data-sensor]");
+const seriesKeys = sensorCards.map((card) => card.dataset.sensor);
+const live = new LiveSensorHistory(seriesKeys);
+const seenEvents = new Set();
+const charts = new Map();
+let lastState;
+let mqtt;
+let connected = false;
+let pending;
+let period = "live";
+let historyRequest = 0;
+let recordRequest = 0;
+const photoDialog = find("#observation-photo");
+
+function formatTime(value) {
+  return value ? timeKst.format(new Date(value)) : "–";
+}
+
+async function request(path, body) {
+  const options = body === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+  };
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "요청을 처리하지 못했어요.");
+  return data;
+}
+
+function updateControls() {
+  const busy = !connected || !lastState || Boolean(pending);
+  species.disabled = busy;
+  for (const element of [toggle, ...all("[data-direction]")]) {
+    element.disabled = busy || lastState.motion_ready === false;
+  }
+}
+
+function renderState(state) {
+  if (!state) return;
+  lastState = state;
+  species.value = state.target_species || "";
+  toggle.textContent = state.auto_enabled ? "켜짐" : "꺼짐";
+  toggle.setAttribute("aria-pressed", String(state.auto_enabled));
+  const badge = find("#mode");
+  badge.dataset.mode = state.mode;
+  badge.textContent = modes[state.mode] ?? state.mode;
+  find("#angles").textContent = state.motion_ready === false ? "서보 보정 필요" :
+    "팬 " + state.pan_deg + "° · 틸트 " + state.tilt_deg + "°";
+  find("#camera-state").textContent = state.camera_ok
+    ? (state.mode === "tracking" ? "추적 ID " + state.track_id : "영상 수신 중")
+    : "카메라 프레임 대기 중";
+  if (pending && pending.id === state.applied_request_id) {
+    finishCommand("적용됐어요.");
+  }
+  updateControls();
+}
+
+function finishCommand(message) {
+  if (pending) clearTimeout(pending.timeout);
+  pending = undefined;
+  commandFeedback.textContent = message;
+  updateControls();
+  if (lastState) species.value = lastState.target_species || "";
+}
+
+async function command(action, values) {
+  if (!connected || pending) return;
+  const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (word) => word.toString(16)).join("-");
+  const body = {request_id: id, action, ...values};
+  commandFeedback.textContent = "적용 대기 중…";
+  pending = {id, timeout: setTimeout(() => finishCommand("명령 적용 응답이 없어요."), 5500)};
+  updateControls();
+  try {
+    if (wsPort) {
+      const message = new Paho.Message(JSON.stringify(body));
+      message.destinationName = "wildlife/cmd";
+      message.qos = 1;
+      mqtt.send(message);
+    } else {
+      renderState(await request("/api/demo/command", body));
+    }
+  } catch (error) {
+    finishCommand(error.message);
+  }
+}
+
+function showAppearance(event) {
+  if (seenEvents.has(event.event_id)) return;
+  seenEvents.add(event.event_id);
+  if (seenEvents.size > 300) seenEvents.delete(seenEvents.values().next().value);
+  find("#appearance").textContent =
+    (speciesLabels.get(event.species) || event.species) + " 출현 · " + formatTime(event.observed_at);
+  getRecords();
+}
+
+function connection(status) {
+  connected = status;
+  const transport = wsPort ? "MQTT" : "로컬";
+  find("#connection").textContent = document.body.dataset.device + " · " + transport + (connected ? " 연결" : " 끊김");
+  updateControls();
+}
+
+async function pollDemo() {
+  try {
+    const result = await request("/api/demo/state");
+    connection(true);
+    renderState(result.state);
+    receiveSamples(result.telemetry);
+    result.appearances.forEach(showAppearance);
+  } catch {
+    connection(false);
+  } finally {
+    setTimeout(pollDemo, 1000);
+  }
+}
+
+function startMqtt() {
+  if (!window.Paho) {
+    find("#connection").textContent = "Paho MQTT 라이브러리를 불러오지 못했어요.";
+    return;
+  }
+  const scheme = location.protocol === "https:" ? "wss://" : "ws://";
+  const url = scheme + location.hostname + ":" + wsPort + "/mqtt";
+  const clientId = "wildlife-web-" + Math.random().toString(36).slice(2, 13);
+  mqtt = new Paho.Client(url, clientId);
+  mqtt.onConnected = () => {
+    mqtt.subscribe("wildlife/state", {qos: 1});
+    mqtt.subscribe("wildlife/telemetry", {qos: 0});
+    mqtt.subscribe("wildlife/appearance", {qos: 1});
+    connection(true);
+    primeTelemetry();
+    getRecords();
+  };
+  mqtt.onConnectionLost = () => connection(false);
+  mqtt.onMessageArrived = (message) => {
+    try {
+      const data = JSON.parse(message.payloadString);
+      if (message.destinationName === "wildlife/state") renderState(data);
+      if (message.destinationName === "wildlife/telemetry") receiveSamples([data]);
+      if (message.destinationName === "wildlife/appearance") showAppearance(data);
+    } catch (error) {
+      console.warn("MQTT message could not be processed", error);
+    }
+  };
+  const connect = () => {
+    mqtt.connect({timeout: 5, reconnect: true, onFailure: () => {
+      connection(false);
+      setTimeout(connect, 3000);
+    }});
+  };
+  connect();
+}
+
+function displayValue(key, value) {
+  if (value === null || value === undefined) return null;
+  return key === "light_adc" ? 100 * value / 4095 : value;
+}
+
+function receiveSamples(samples) {
+  if (!live.merge(samples)) return;
+  const latest = live.rows.at(-1);
+  for (const card of sensorCards) {
+    const value = displayValue(card.dataset.sensor, latest[card.dataset.sensor]);
+    card.querySelector("[data-value]").textContent = value === null ? "–" : value.toFixed(1);
+  }
+  if (period === "live") renderCharts([]);
+}
+
+async function primeTelemetry() {
+  try {
+    const history = await request("/api/sensors/history?period=live");
+    receiveSamples(history.items);
+  } catch {
+    find("#sensor-feedback").textContent = "센서 이력을 불러오지 못했어요.";
+  }
+}
+
+function renderCharts(items) {
+  if (!window.Chart) {
+    find("#sensor-feedback").textContent = "Chart.js를 불러오지 못했어요.";
+    return;
+  }
+  const entries = live.rows;
+  const labels = period === "live" ? entries.map((row) => formatTime(row.sampled_at))
+    : items.map((row) => period === "month" ? row.start.slice(0, 7) : row.start);
+  seriesKeys.forEach((key, index) => {
+    const data = period === "live" ? entries.map((sample) => displayValue(key, sample.smoothed[key]))
+      : items.map((row) => displayValue(key, row[key].avg));
+    const metric = {label: period === "live" ? "EMA" : "평균", data, borderColor: "#ac5c2d",
+      borderWidth: 2, pointRadius: 0, tension: 0.12, spanGaps: false};
+    const bounds = (name, label) => ({data: items.map((row) => displayValue(key, row[key][name])),
+      label, borderWidth: 0, pointRadius: 0, spanGaps: false, backgroundColor: "#d9956644"});
+    const datasets = period === "live" ? [metric] : [metric, bounds("min", "최소"),
+      {...bounds("max", "최대"), fill: 1}];
+    if (charts.has(key)) {
+      const chart = charts.get(key);
+      chart.data = {labels, datasets};
+      chart.update("none");
+    } else {
+      const chart = new Chart(sensorCards[index].querySelector("canvas"), {
+        type: "line", data: {labels, datasets},
+        options: {animation: false, maintainAspectRatio: false, plugins: {legend: {display: false}},
+          interaction: {mode: "index", intersect: false},
+          scales: {x: {ticks: {maxTicksLimit: 4, maxRotation: 0}}, y: {ticks: {maxTicksLimit: 4}}}}
+      });
+      charts.set(key, chart);
+    }
+  });
+}
+
+async function changePeriod(selection) {
+  period = selection;
+  const current = ++historyRequest;
+  for (const button of all("[data-period]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.period === period));
+  }
+  find("#sensor-feedback").textContent = "";
+  if (period === "live") {
+    renderCharts([]);
+    return;
+  }
+  try {
+    const data = await request("/api/sensors/history?period=" + selection);
+    if (current === historyRequest) renderCharts(data.items);
+  } catch (error) {
+    if (current === historyRequest) {
+      renderCharts([]);
+      find("#sensor-feedback").textContent = error.message;
+    }
+  }
+}
+
+async function getRecords() {
+  const current = ++recordRequest;
+  const form = find("#records-form");
+  const date = form.elements.date.value;
+  if (!date) return;
+  const filterLabel = form.elements.species.selectedOptions[0].textContent;
+  const params = new URLSearchParams({date, species: form.elements.species.value});
+  const feedback = find("#records-feedback");
+  try {
+    const {items} = await request("/api/observations?" + params);
+    if (current !== recordRequest) return;
+    const lastSeen = items.reduce((last, item) => item.last_seen_at > last ? item.last_seen_at : last, "");
+    const latestTime = lastSeen ? dateKst.format(new Date(lastSeen)) + " " + formatTime(lastSeen) : "–";
+    find("#records-summary").textContent =
+      date + " · " + filterLabel + " · 출현 " + items.length + "건 · 마지막 관측 " + latestTime;
+    const rows = items.map((item) => {
+      const row = document.createElement("tr");
+      const label = speciesLabels.get(item.species) || item.species;
+      const values = [label,
+        formatTime(item.first_seen_at), formatTime(item.last_seen_at),
+        (item.confidence * 100).toFixed(1) + "%", item.first_tracked_at ? "추적함" : "–"];
+      for (const value of values) row.insertCell().textContent = value;
+      const picture = row.insertCell();
+      if (item.image_url) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.photoId = item.observation_events_id;
+        const caption = label + " · " + formatTime(item.first_seen_at) + " 관측 사진";
+        button.textContent = "보기";
+        button.setAttribute("aria-label", caption + " 보기");
+        button.setAttribute("aria-haspopup", "dialog");
+        button.addEventListener("click", () => {
+          find("#photo-title").textContent = caption;
+          const image = find("#photo-image");
+          image.alt = caption;
+          image.src = item.image_url;
+          photoDialog.dataset.photoId = button.dataset.photoId;
+          photoDialog.showModal();
+        });
+        picture.append(button);
+      } else picture.textContent = "–";
+      return row;
+    });
+    const focusedPhoto = document.activeElement?.closest("#observation-list [data-photo-id]");
+    find("#observation-list").replaceChildren(...rows);
+    if (focusedPhoto) restorePhotoFocus(focusedPhoto.dataset.photoId);
+    feedback.textContent = rows.length ? "" : "이 날짜의 관측 기록이 없어요.";
+  } catch (error) {
+    if (current === recordRequest) feedback.textContent = error.message;
+  }
+}
+
+function restorePhotoFocus(id) {
+  const button = all("#observation-list [data-photo-id]").find((element) => element.dataset.photoId === id);
+  (button || find("#records-title")).focus({preventScroll: true});
+}
+
+photoDialog.addEventListener("close", () => restorePhotoFocus(photoDialog.dataset.photoId));
+
+species.addEventListener("change", () => command("set_target", {species: species.value || null}));
+toggle.addEventListener("click", () => command("set_auto", {enabled: !lastState.auto_enabled}));
+for (const button of all("[data-direction]")) {
+  button.addEventListener("click", () => command("move_camera", {direction: button.dataset.direction}));
+}
+for (const button of all("[data-period]")) {
+  button.addEventListener("click", () => changePeriod(button.dataset.period));
+}
+find("#agent-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = event.currentTarget.elements.message;
+  const button = event.currentTarget.querySelector("button");
+  const answer = find("#answer");
+  find("#prompt").textContent = input.value.trim();
+  find("#prompt").hidden = false;
+  answer.textContent = "요청 처리 중…";
+  button.disabled = true;
+  try {
+    const result = await request("/api/agent", {message: input.value});
+    answer.textContent = result.answer;
+    input.value = "";
+  } catch (error) {
+    answer.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+find("#records-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  getRecords();
+});
+find("#records-form").elements.date.value = dateKst.format(new Date());
+getRecords();
+setInterval(getRecords, 6000);
+primeTelemetry().finally(() => {
+  if (wsPort) startMqtt();
+  else pollDemo();
+});

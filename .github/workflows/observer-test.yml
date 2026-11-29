@@ -1,0 +1,128 @@
+name: Observer tests
+
+on:
+  push:
+    paths:
+      - 'observer/**'
+      - 'deploy/pi/**'
+      - 'scripts/prepare_cat_demo.py'
+      - '.github/workflows/observer-test.yml'
+  pull_request:
+    paths:
+      - 'observer/**'
+      - 'deploy/pi/**'
+      - 'scripts/prepare_cat_demo.py'
+      - '.github/workflows/observer-test.yml'
+
+concurrency:
+  group: observer-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  observer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install development runtime
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mosquitto
+          sudo install -m 644 deploy/pi/mosquitto.conf /etc/mosquitto/conf.d/wildlife-observer.conf
+          sudo systemctl restart mosquitto
+          python -m pip install -r observer/requirements.txt
+      - name: Test application and dashboard script
+        env:
+          OBSERVER_TEST_MQTT: '1'
+        run: |
+          python -m unittest discover -s observer/tests -v
+          node --input-type=module --check < observer/static/dashboard.js
+          node --test observer/tests/dashboard.test.mjs
+          bash -n deploy/pi/setup.sh
+          bash -n deploy/pi/run-qwen.sh
+
+  vision:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: observer/requirements*.txt
+      - name: Install CPU inference packages
+        run: |
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r observer/requirements-video.txt
+      - name: Run the shipped detector and tracker on two successive frames
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import cv2
+          from observer.vision import WildlifeDetector
+
+          frame = cv2.imread("observer/static/demo-scene.jpg")
+          detector = WildlifeDetector(Path("models/best_ncnn_model"))
+          image, first = detector.detect(frame)
+          _, second = detector.detect(frame.copy())
+          print("Frame size", image.size, "detections", first, second)
+          assert image.size == (frame.shape[1], frame.shape[0])
+          assert {d.track_id for d in first} & {d.track_id for d in second}, "Expected a persistent detection ID"
+          PY
+      - name: Verify the domestic-cat print fixture with NCNN and ByteTrack
+        run: python -m scripts.prepare_cat_demo --output observer-data/demo-photo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: domestic-cat-print
+          path: observer-data/demo-photo/
+
+  qwen:
+    name: Qwen agent · live CPU inference
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install application dependencies and the llama.cpp v1.1.0 CPU binary
+        run: |
+          python -m pip install -r observer/requirements.txt
+          # The v1.1.0 release points to b12774 for its prebuilt binaries.
+          archive="$RUNNER_TEMP/llama.tar.gz"
+          curl -fL --retry 3 -o "$archive" https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-ubuntu-x64.tar.gz
+          echo "ab5837cca2317cfb7ecb5f85b550934e7355cd9df74cdde6e106581457034dbb  $archive" | sha256sum --check
+          mkdir "$RUNNER_TEMP/llama"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/llama"
+          server=$(find "$RUNNER_TEMP/llama" -type f -name llama-server -print -quit)
+          test -x "$server"
+          dirname "$server" >> "$GITHUB_PATH"
+      - uses: actions/cache@v4
+        with:
+          path: observer-data/qwen/Qwen3.5-0.8B-Q4_K_M.gguf
+          key: qwen3.5-0.8b-q4-k-m-bd258782e35f7f45
+      - name: Test Korean requests against the deployed GGUF and SQLite
+        run: |
+          model=observer-data/qwen/Qwen3.5-0.8B-Q4_K_M.gguf
+          if [[ -f "$model" ]]; then
+            echo "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517  $model" | sha256sum --check
+          fi
+          # The deployment script downloads and verifies the same GGUF on a cache miss.
+          bash deploy/pi/run-qwen.sh > "$RUNNER_TEMP/llama-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for second in {1..180}; do
+            if curl -fsS --max-time 2 http://127.0.0.1:8081/health >/dev/null 2>&1; then break; fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS --max-time 2 http://127.0.0.1:8081/health
+          python -u -m observer.tests.live_qwen
+      - name: Show llama-server diagnostics
+        if: failure()
+        run: test ! -f "$RUNNER_TEMP/llama-server.log" || tail -n 100 "$RUNNER_TEMP/llama-server.log"
