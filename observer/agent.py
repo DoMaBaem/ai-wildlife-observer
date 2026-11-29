@@ -164,7 +164,8 @@ class ObservationAgent:
                           data=json.dumps(payload, ensure_ascii=False).encode(),
                           headers={"Content-Type": "application/json"})
         try:
-            with urlopen(request, timeout=90) as response:
+            # On a Pi 4, processing the Korean tool schema alongside YOLO can exceed 90 s.
+            with urlopen(request, timeout=300) as response:
                 message = json.load(response)["choices"][0]["message"]
         except (URLError, OSError, ValueError, KeyError, IndexError, TypeError) as error:
             raise AgentUnavailable("llama.cpp 서버에 연결하거나 응답을 읽지 못했어요.") from error

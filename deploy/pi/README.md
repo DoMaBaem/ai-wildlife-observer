@@ -36,13 +36,13 @@ dtoverlay=pwm-2chan,pin=18,func=2,pin2=13,func2=4
 
 ## 3. 브로커와 앱 시작
 
-이미 Python용 TCP 1883과 노트북 브라우저용 WebSocket 9001 리스너가 설정되어 있으면 기존 브로커를 사용한다. 새로 구성하는 경우 격리된 시연 LAN에서 다음 설정 파일을 설치한다. 설정은 TCP를 로컬호스트에, 익명 WebSocket 리스너를 LAN에 연다.
+이 시연 파이에서는 홈 디렉터리의 Mosquitto 설정을 사용한다. 브로커가 이미 두 포트에서 실행 중이면 그대로 둔다. 꺼져 있을 때는 첫 번째 터미널에서 다음 명령을 실행한다.
 
 ```bash
-sudo install -m 644 deploy/pi/mosquitto.conf /etc/mosquitto/conf.d/wildlife-observer.conf
-sudo systemctl restart mosquitto
-.venv/bin/python -m observer --pi
+mosquitto -c "$HOME/mos.conf"
 ```
+
+파이 앱은 TCP 1883, 노트북 브라우저는 WebSocket 9001에 접속한다. 카메라가 거꾸로 장착된 본체에는 `--rotate-180`을 사용한다. 회전은 영상 입력에 적용되어 추론 좌표와 미리보기의 방향이 일치한다. 자동 추적 OFF에서는 Pi 4의 MJPEG 인코더가 원본 미리보기를 보내고, ON에서는 각 검출 프레임에 ID와 박스를 그려 보낸다.
 
 노트북에서 `http://<파이-IP>:8080`을 연다. 기본 실행 명령 `.venv/bin/python -m observer`도 위 실기 모드를 선택한다. Picamera2의 실제 프레임을 NCNN·ByteTrack으로 처리하고 HTU21D와 MCP3202 측정값을 SQLite에 저장한다. 서보 보정 전에는 영상, 검출 기록, 센서, 웹 통신을 확인할 수 있다. 화면의 영상은 자동 추적 OFF에서 원본으로 표시되며, 검출된 개체는 관측 기록 표에 나타난다. 이때 LED는 켜지고 서보 출력은 비활성이다.
 
@@ -59,7 +59,7 @@ sudo systemctl restart mosquitto
 RUN=$(mktemp -d "$HOME/field-demo-XXXXXXXX")
 mkdir "$RUN/checks"
 echo "$RUN"
-.venv/bin/python -u -m observer --pi --manual-light-cs --data-dir "$RUN/data" 2>&1 | tee -a "$RUN/checks/app.log"
+.venv/bin/python -u -m observer --pi --manual-light-cs --rotate-180 --data-dir "$RUN/data" 2>&1 | tee -a "$RUN/checks/app.log"
 ```
 
 1. 노트북에서 파이의 LAN 주소와 8080번 포트로 접속한다. 사진을 카메라 밖에 두고 실시간 영상, EMA, 일·주·월 및 날짜·종 필터를 확인한다. 터미널 B에서 `.venv/bin/python deploy/pi/check_runtime.py --before-qwen > "$RUN/checks/baseline.json"`을 실행하고 성공을 확인한다.

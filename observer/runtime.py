@@ -96,6 +96,7 @@ class Observer:
         self.control = TrackingControl(devices, config or TrackingConfig())
         self.frame_period, self.sample_period = frame_period, sample_period
         self.frames = LatestFrame()
+        self.independent_preview = False
         self.run_id = uuid4().hex
         self.stopping = Event()
         self.threads = []
@@ -105,6 +106,11 @@ class Observer:
         self.command_latencies = deque(maxlen=30)
         self.publish = lambda topic, payload: None
         self.lock = RLock()
+
+    def publish_preview(self, jpeg):
+        with self.lock:
+            if not self.control.enabled:
+                self.frames.publish(jpeg)
 
     def snapshot(self):
         with self.lock:
@@ -209,7 +215,9 @@ class Observer:
                         self.publish("appearance", event)
                 if state["auto_enabled"] and detections:
                     self._draw_detections(image, detections, state["track_id"])
-                self.frames.publish(jpeg_bytes(image) if state["auto_enabled"] and detections else raw)
+                with self.lock:
+                    if not self.independent_preview or (state["auto_enabled"] and self.control.enabled):
+                        self.frames.publish(jpeg_bytes(image) if state["auto_enabled"] and detections else raw)
             except Exception:
                 with self.lock:
                     if self.control.state()["mode"] != "camera_error":

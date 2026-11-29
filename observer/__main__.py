@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--llama-url", help="Base URL of a local llama.cpp server")
     parser.add_argument("--calibration", type=Path, help="Measured Pi servo geometry and tracking parameters")
     parser.add_argument("--pwm-chip", help="Override the BCM2711 PWM controller's sysfs directory")
+    parser.add_argument("--rotate-180", action="store_true", help="Rotate the physical camera input by 180 degrees")
     parser.add_argument("--manual-light-cs", action="store_true",
                         help="Select the MCP3202 with BCM12 when SPI0 CS0 is still on BCM8")
     parser.add_argument("--model", type=Path, default=Path("models/best_ncnn_model"))
@@ -47,7 +48,8 @@ def main():
             from .pwm import load_calibration
 
             axes, config = load_calibration(args.calibration) if args.calibration else (None, None)
-            devices = PiDevices(args.model, axes, args.pwm_chip, manual_light_cs=args.manual_light_cs)
+            devices = PiDevices(args.model, axes, args.pwm_chip, manual_light_cs=args.manual_light_cs,
+                                rotate_180=args.rotate_180)
             resources.callback(devices.close)
             label = "OV5647"
         elif args.video_file:
@@ -61,6 +63,7 @@ def main():
         observer = Observer(Store(data_dir), devices, config=config,
                             frame_period=0.01 if pi else 0.15)
         if pi:
+            observer.independent_preview = devices.start_preview_stream(observer.publish_preview)
             devices.button.when_pressed = observer.button_pressed
         use_mqtt = pi or args.mqtt
         app = create_app(observer, mqtt_ws_port=args.mqtt_ws_port if use_mqtt else None, pi=pi,
