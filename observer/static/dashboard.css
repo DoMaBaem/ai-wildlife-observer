@@ -72,10 +72,12 @@ h2 { font-size: 1.15rem; line-height: 1.35; letter-spacing: -.04em; }
 .toggle[aria-pressed="true"] { background: #ffddb9; color: #5d2e0c; border-color: #deb289; }
 .direction {
   display: grid;
-  grid-template:
-    ". up ." 1fr
-    "left home right" 1fr
-    ". down ." 1fr / repeat(3, minmax(0, 1fr));
+  grid-template-areas:
+    ". up ."
+    "left home right"
+    ". down .";
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, 1fr);
   gap: 5px;
   inline-size: min(100%, 10rem);
   margin-inline: auto;

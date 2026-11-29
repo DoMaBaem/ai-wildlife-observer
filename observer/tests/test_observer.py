@@ -166,8 +166,8 @@ class ControlTest(unittest.TestCase):
             self.assertEqual(observer.command(cmd), first)
             self.assertEqual(first["pan_deg"], 96)
             self.assertEqual(first["applied_request_id"], "retry")
-            self.assertFalse(first["auto_enabled"])
-            self.assertTrue(observer.devices.led)
+            self.assertTrue(first["auto_enabled"])
+            self.assertFalse(observer.devices.led)
 
 
 if __name__ == "__main__":

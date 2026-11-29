@@ -149,6 +149,12 @@ class Observer:
             self.publish("state", self.control.state())
             return removed
 
+    def agent_update_interest_species(self, add, remove):
+        with self.lock:
+            changed = self.control.update_interest_species(add, remove)
+            self.publish("state", self.control.state())
+            return changed
+
     def button_pressed(self):
         with self.lock:
             if self.stopping.is_set():

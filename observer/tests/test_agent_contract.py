@@ -37,8 +37,10 @@ class ModelContractTest(unittest.TestCase):
         self.set_tracking = Mock()
         self.set_target = Mock()
         self.remove_interest_species = Mock()
+        self.update_interest_species = Mock()
         self.agent = ObservationAgent(self.store, self.set_tracking, "http://127.0.0.1:8081",
-                                      set_target=self.set_target, remove_interest_species=self.remove_interest_species)
+                                      set_target=self.set_target, remove_interest_species=self.remove_interest_species,
+                                      update_interest_species=self.update_interest_species)
         self.today = patch("observer.agent._today", return_value=DAY)
         self.today.start()
         self.addCleanup(self.today.stop)
@@ -128,13 +130,10 @@ class ModelContractTest(unittest.TestCase):
         self.set_target.assert_called_once_with((CAT, "Bobcat"))
         self.set_tracking.assert_not_called()
 
-    def test_polite_interest_species_question_runs_after_class_confirmation(self):
+    def test_polite_interest_request_accepts_unambiguous_korean_species(self):
         prompt = "닭도 관심종에 추가해줄 수 있나"
-        pending = self.agent.request(prompt)
-        self.assertEqual(pending["calls"], [])
-        self.transport.assert_not_called()
         self.transport.side_effect = [model_message(tool_response("set_target", {"species": "Chicken"}))]
-        reply = self.agent.request(pending["species_choices"][0]["message"])
+        reply = self.agent.request(prompt)
         self.assertEqual(reply["calls"][0]["result"], {"species": "Chicken"})
         self.assertIn("관심종", reply["answer"])
         self.set_target.assert_called_once_with("Chicken")
@@ -167,7 +166,7 @@ class ModelContractTest(unittest.TestCase):
         self.remove_interest_species.assert_called_once_with((CAT,))
 
     def test_interest_species_removal_needs_confirmation_and_correct_tool(self):
-        pending = self.agent.request("관심종에서 닭 지워줘")
+        pending = self.agent.request("관심종에서 고양이 지워줘")
         self.assertEqual(pending["calls"], [])
         self.transport.assert_not_called()
         self.remove_interest_species.assert_not_called()
@@ -177,14 +176,45 @@ class ModelContractTest(unittest.TestCase):
             self.agent.request(prompt)
         self.set_target.assert_not_called()
         self.remove_interest_species.assert_not_called()
-        self.remove_interest_species.return_value = ("Chicken",)
+        self.remove_interest_species.return_value = (CAT,)
         self.transport.side_effect = [
-            model_message(tool_response("remove_interest_species", {"species": ["Chicken"]}))
+            model_message(tool_response("remove_interest_species", {"species": [CAT]}))
         ]
         result = self.agent.request(prompt)
-        self.assertEqual(result["calls"][0]["result"], {"species": ["Chicken"], "removed": ["Chicken"]})
-        self.remove_interest_species.assert_called_once_with(("Chicken",))
+        self.assertEqual(result["calls"][0]["result"], {"species": [CAT], "removed": [CAT]})
+        self.remove_interest_species.assert_called_once_with((CAT,))
         self.store.set_alert.assert_not_called()
+        self.set_tracking.assert_not_called()
+
+    def test_spaced_domestic_cat_label_selects_the_removal_tool_directly(self):
+        for prompt in ("집 고양이 관심종에서 지워줘", "집 Domestic Cat 관심종에서 지워줘"):
+            with self.subTest(prompt=prompt):
+                self.remove_interest_species.return_value = (CAT,)
+                self.transport.side_effect = [model_message(tool_response("remove_interest_species", {"species": [CAT]}))]
+                self.assertEqual(self.agent.request(prompt)["provider"], "qwen")
+                self.remove_interest_species.assert_called_with((CAT,))
+
+    def test_combined_interest_changes_keep_new_and_old_species_separate(self):
+        prompt = "집 고양이 관심종에서 지워주고 닭 관심종에 등록해줘"
+        pending = self.agent.request("고양이를 빼고 닭을 추가해 줘")
+        self.assertEqual(pending["species_choices"][0]["species"], CAT)
+        self.transport.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "같은 종"):
+            self.agent.request("Domestic Cat을 빼고 집 고양이를 추가해 줘")
+        name = "update_interest_species"
+        self.transport.side_effect = [model_message(tool_response(name, {"add": [CAT], "remove": ["Chicken"]}))]
+        with self.assertRaises(ValueError):
+            self.agent.request(prompt)
+        self.update_interest_species.assert_not_called()
+        self.update_interest_species.return_value = (("Chicken",), (CAT,))
+        for wording in (prompt, "닭은 추가하고 집고양이는 빼 줘", pending["species_choices"][0]["message"]):
+            self.transport.side_effect = [model_message(tool_response(name, {"add": ["Chicken"], "remove": [CAT]}))]
+            reply = self.agent.request(wording)
+            self.assertEqual(reply["calls"][0]["result"], {"added": ["Chicken"], "removed": [CAT]})
+            self.assertIn("관심종에서 뺐어요", reply["answer"])
+            payload = json.loads(self.transport.call_args.args[0].data)
+            self.assertEqual([item["function"]["name"] for item in payload["tools"]], [name])
+        self.update_interest_species.assert_called_with(("Chicken",), (CAT,))
         self.set_tracking.assert_not_called()
 
     def test_private_and_unrelated_requests_never_reach_any_tools(self):

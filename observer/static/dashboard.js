@@ -16,7 +16,7 @@ const dateKst = new Intl.DateTimeFormat("sv-SE", {
 });
 const modes = {
   off: "자동 추적 꺼짐", waiting: "관심종 대기 중", occluded: "대상 일시 가림",
-  tracking: "자동 추적 중", searching: "대상 재탐색 중", camera_error: "카메라 오류"
+  tracking: "자동 추적 중", searching: "대상 재탐색 중", manual: "카메라 방향 조정 중", camera_error: "카메라 오류"
 };
 const sensorCards = all("[data-sensor]");
 const seriesKeys = sensorCards.map((card) => card.dataset.sensor);
@@ -91,7 +91,7 @@ function renderState(state) {
     : state.mode === "tracking" ? "추적 ID " + state.track_id : "";
   cameraState.closest(".camera-footer").hidden = !cameraState.textContent;
   if (pending && pending.id === state.applied_request_id) {
-    finishCommand("적용됐어요.");
+    finishCommand("");
   }
   updateControls();
 }

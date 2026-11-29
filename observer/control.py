@@ -1,7 +1,11 @@
 from dataclasses import dataclass
 from threading import RLock
+from time import monotonic
 
 from .domain import Detection, MotionOutput, SPECIES
+
+
+MANUAL_HOLD_SECONDS = 2
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,8 @@ class TrackingControl:
         self.mode = "off"
         self.pan = config.pan_center
         self.tilt = config.tilt_center
+        self.return_position = (self.pan, self.tilt)
+        self.manual_until = 0.0
         self.track_id = None
         self.tracked_species = None
         self.last_seen = None
@@ -107,6 +113,8 @@ class TrackingControl:
                 self.output.set_led(not self.enabled)
             raise
         self.targets, self.enabled = targets, enabled
+        if enabled_changed:
+            self.manual_until = 0.0
         if enabled_changed or targets_changed and self.tracked_species not in targets:
             self._forget_target()
             self.mode = "waiting" if enabled else "off"
@@ -124,6 +132,17 @@ class TrackingControl:
             removed = tuple(name for name in self.targets if name in species)
             self._set(tuple(name for name in self.targets if name not in species), self.enabled and not stop_tracking)
             return removed
+
+    def update_interest_species(self, add, remove):
+        if (not add or not remove or any(not isinstance(name, str) or name not in SPECIES for name in (*add, *remove))
+                or set(add) & set(remove)):
+            raise ValueError("추가할 종과 뺄 종을 각각 지정해 주세요.")
+        with self.lock:
+            added = tuple(name for name in dict.fromkeys(add) if name not in self.targets)
+            removed = tuple(name for name in self.targets if name in remove)
+            kept = tuple(name for name in self.targets if name not in remove)
+            self._set(kept + added, self.enabled)
+            return added, removed
 
     def set_tracking(self, species, enabled):
         if not isinstance(species, str) or species not in SPECIES or type(enabled) is not bool:
@@ -158,8 +177,12 @@ class TrackingControl:
                 }
                 if not isinstance(direction, str) or direction not in positions:
                     raise ValueError("카메라 이동 방향을 확인해 주세요.")
-                self._set(self.targets, False)
                 self._move(*positions[direction])
+                self.return_position = (self.pan, self.tilt)
+                if self.enabled:
+                    self._forget_target()
+                    self.manual_until = monotonic() + MANUAL_HOLD_SECONDS
+                    self.mode = "manual"
             else:
                 raise ValueError("지원하지 않는 제어 명령이에요.")
 
@@ -177,6 +200,9 @@ class TrackingControl:
                 self.last_seen = now
             if not self.enabled or not self.targets:
                 self.mode = "waiting" if self.enabled else "off"
+                return None
+            if now < self.manual_until:
+                self.mode = "manual"
                 return None
 
             candidates = [d for d in detections if d.species in self.targets]
@@ -199,7 +225,7 @@ class TrackingControl:
                 x, y = self.search_step
                 self._move(self.pan + x, self.tilt + y)
             else:
-                self._move(self.config.pan_center, self.config.tilt_center)
+                self._move(*self.return_position)
                 self._forget_target()
                 self.mode = "waiting"
             return None

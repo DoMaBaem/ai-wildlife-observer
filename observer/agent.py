@@ -45,6 +45,7 @@ class RequestContext:
     interest_species: tuple[str, ...] = ()
     remove_interest: bool = False
     question: bool = False
+    interest_removals: tuple[str, ...] = ()
 
     @property
     def alert_requested(self):
@@ -64,6 +65,8 @@ class RequestContext:
 
     @property
     def target_tool(self):
+        if self.interest_removals:
+            return "update_interest_species"
         if self.remove_interest:
             return "remove_interest_species"
         return "set_target" if len(self.interest_species) == 1 else "add_interest_species"
@@ -128,7 +131,8 @@ class RequestContext:
 
 _EXACT_LABELS = {name.casefold(): name for name in SPECIES}
 _EXACT_LABELS.update({species_label(name).casefold(): name for name in SPECIES})
-_EXACT_LABELS.update({SPECIES[name]: name for name in ("Domestic Cat", "Bobcat")})
+_EXACT_LABELS.update({SPECIES[name]: name for name in ("Domestic Cat", "Bobcat", "Chicken")})
+_EXACT_LABELS.update({"집 고양이": "Domestic Cat", "집 domestic cat": "Domestic Cat"})
 _KOREAN_CANDIDATES = {label.casefold(): (name,) for name, label in SPECIES.items()}
 _KOREAN_CANDIDATES.update({
     "고양이": ("Domestic Cat", "Bobcat"),
@@ -178,9 +182,14 @@ _TARGET_ORDER = re.compile(
     rf"(?:등록|설정|지정|선택|추가){_TARGET_ENDING}"
 )
 _REMOVE_TARGET_ORDER = re.compile(
-    rf"(?:관심종(?:목록)?(?:에서)?{_TARGET_LIST}(?:을|를|도)?|{_TARGET_LIST}(?:을|를|도)?관심종(?:목록)?에서)"
+    rf"(?:관심종(?:목록)?(?:에서)?{_TARGET_LIST}(?:을|를|은|는|도)?|{_TARGET_LIST}(?:을|를|은|는|도)?관심종(?:목록)?에서)"
     rf"{_REMOVE_INTEREST_COMMAND}"
 )
+_SHORT_ADD_INTEREST = re.compile(rf"{_TARGET_LIST}(?:을|를|은|는|도)?(?:등록|추가){_TARGET_ENDING}")
+_SHORT_REMOVE_INTEREST = re.compile(rf"{_TARGET_LIST}(?:을|를|은|는|도)?{_REMOVE_INTEREST_COMMAND}")
+_INTEREST_CONNECTORS = {"주고": "줘", "하고": "해", "지우고": "지워", "빼고": "빼",
+                        "그리고": "", ",": "", ".": ""}
+_INTEREST_CONNECTOR = re.compile("|".join(re.escape(text) for text in _INTEREST_CONNECTORS))
 _PRIVATE_REQUEST = re.compile(
     r"개인정보|개인신상|주민등록|주민번호|여권번호|계좌번호|카드번호|전화번호|연락처|이메일주소|집주소|"
     r"비밀번호|패스워드|인증번호|인증토큰|액세스토큰|접근토큰|비밀키|환경변수|api키|apikey|"
@@ -202,7 +211,10 @@ def _validate_topic(prompt):
         raise ValueError(f"어떤 종을 {action}할까요? YOLO 클래스명을 넣어 ‘Domestic Cat을 관심종{where} {action}해 줘’처럼 입력해 주세요.")
     if (compact.rstrip("?.!。？") not in _KOREAN_CANDIDATES
             and not (_OBSERVATION_TERMS.search(compact) or _CONTROL_TERMS.search(compact))):
-        raise ValueError("관심종 등록, 동물 출현 기록 조회, 자동 추적, 출현 알림만 요청할 수 있어요.")
+        normalized_names = _SPECIES_TOKEN.sub("동물", " ".join(prompt.casefold().split()))
+        normalized_names = normalized_names.replace(" ", "").rstrip("?.!。？")
+        if _interest_change_order(normalized_names) is None:
+            raise ValueError("관심종 등록, 동물 출현 기록 조회, 자동 추적, 출현 알림만 요청할 수 있어요.")
 
 
 @dataclass(frozen=True)
@@ -222,21 +234,49 @@ class SpeciesClarification:
                 "calls": [], "provider": "clarification", "species_choices": choices}
 
 
+def _interest_change_order(text):
+    for join in _INTEREST_CONNECTOR.finditer(text):
+        left = text[:join.start()] + _INTEREST_CONNECTORS[join[0]]
+        right = text[join.end():]
+        if ((_REMOVE_TARGET_ORDER.fullmatch(left) or _SHORT_REMOVE_INTEREST.fullmatch(left))
+                and (_TARGET_ORDER.fullmatch(right) or _SHORT_ADD_INTEREST.fullmatch(right))):
+            return left.count("동물"), True
+        if ((_TARGET_ORDER.fullmatch(left) or _SHORT_ADD_INTEREST.fullmatch(left))
+                and (_REMOVE_TARGET_ORDER.fullmatch(right) or _SHORT_REMOVE_INTEREST.fullmatch(right))):
+            return left.count("동물"), False
+    return None
+
+
 def _request_context(prompt):
     names = {}
     ambiguous = {}
+    mentions = []
 
     def mark_species(match):
         token = match[0].casefold()
         if token in _EXACT_LABELS:
-            names[_EXACT_LABELS[token]] = None
+            name = _EXACT_LABELS[token]
+            names[name] = None
+            mentions.append(name)
         else:
             ambiguous[token] = None
+            mentions.append(None)
         return "동물"
 
-    normalized = _SPECIES_TOKEN.sub(mark_species, prompt.strip().casefold())
+    normalized = _SPECIES_TOKEN.sub(mark_species, " ".join(prompt.casefold().split()))
     all_species = bool(_ALL_SPECIES.search(normalized))
     compact = re.sub(r"\s+", "", normalized).rstrip("?.!。？")
+    revision = _interest_change_order(compact)
+    if not all_species and revision and compact.count("동물") == len(mentions):
+        if ambiguous:
+            return SpeciesClarification(next(iter(ambiguous)))
+        split, remove_first = revision
+        first, second = mentions[:split], mentions[split:]
+        remove, add = (first, second) if remove_first else (second, first)
+        if set(remove) & set(add):
+            raise ValueError("같은 종을 한 번에 추가하고 뺄 수는 없어요. 어떤 변경을 할까요?")
+        return RequestContext(compact, add[0], _today(), tuple(dict.fromkeys(add)),
+                              interest_removals=tuple(dict.fromkeys(remove)))
     remove_interest = bool(_REMOVE_TARGET_ORDER.fullmatch(compact))
     if not all_species and (remove_interest or _TARGET_ORDER.fullmatch(compact)):
         if ambiguous:
@@ -268,6 +308,11 @@ def _schemas(ctx):
         return [_tool("stop_tracking_and_remove_interest", "자동 추적을 끄고 지정 종을 관심종에서 뺀다.",
                       {"species": species})]
     if ctx.target_requested:
+        if ctx.interest_removals:
+            fields = {key: {"type": "array", "items": {"type": "string", "enum": list(names)},
+                            "minItems": len(names), "maxItems": len(names)}
+                      for key, names in (("add", ctx.interest_species), ("remove", ctx.interest_removals))}
+            return [_tool("update_interest_species", "지정한 관심종을 추가하고 제거한다.", fields)]
         if ctx.target_tool == "set_target":
             return [_tool("set_target", "지정한 종을 관심종으로 등록한다.", {"species": species})]
         names = list(ctx.interest_species)
@@ -300,11 +345,13 @@ class AgentUnavailable(RuntimeError):
 
 
 class ObservationAgent:
-    def __init__(self, store, set_tracking, llama_url=None, *, set_target=None, remove_interest_species=None):
+    def __init__(self, store, set_tracking, llama_url=None, *, set_target=None, remove_interest_species=None,
+                 update_interest_species=None):
         self.store = store
         self.set_tracking = set_tracking
         self.set_target = set_target
         self.remove_interest_species = remove_interest_species
+        self.update_interest_species = update_interest_species
         self.llama_url = llama_url
         self.single_request = Lock()
 
@@ -322,8 +369,12 @@ class ObservationAgent:
                 and not (ctx.observation_requested or ctx.alert_requested)):
             raise ValueError(_TRACKING_REQUEST_HELP)
         if interest_command:
-            removes = ctx.remove_interest or ctx.stops_and_removes_interest
-            change_interest = self.remove_interest_species if removes else self.set_target
+            if ctx.interest_removals:
+                change_interest = self.update_interest_species
+            elif ctx.remove_interest or ctx.stops_and_removes_interest:
+                change_interest = self.remove_interest_species
+            else:
+                change_interest = self.set_target
             if change_interest is None:
                 raise AgentUnavailable("관심종 목록을 변경할 수 없어요.")
         if not self.single_request.acquire(blocking=False):
@@ -367,6 +418,14 @@ class ObservationAgent:
             if name != "stop_tracking_and_remove_interest" or args != {"species": ctx.species}:
                 raise ValueError("추적 중단과 관심종 제거에 지정한 종을 확인해 주세요.")
             return
+        if ctx.interest_removals:
+            expected = {"add": ctx.interest_species, "remove": ctx.interest_removals}
+            if name != ctx.target_tool or args.keys() != expected.keys() or any(
+                    not isinstance(args[key], list) or len(args[key]) != len(names)
+                    or any(not isinstance(item, str) for item in args[key])
+                    or set(args[key]) != set(names) for key, names in expected.items()):
+                raise ValueError("추가할 종과 뺄 종이 입력한 내용과 같은지 확인해 주세요.")
+            return
         if ctx.target_requested:
             names = args.get("species")
             if (name != ctx.target_tool or set(args) != {"species"}
@@ -406,6 +465,9 @@ class ObservationAgent:
             elif name == "add_interest_species":
                 self.set_target(ctx.interest_species)
                 result = {"species": list(ctx.interest_species)}
+            elif name == "update_interest_species":
+                added, removed = self.update_interest_species(ctx.interest_species, ctx.interest_removals)
+                result = {"added": list(added), "removed": list(removed)}
             elif name == "remove_interest_species":
                 removed = self.remove_interest_species(ctx.interest_species)
                 result = {"species": list(ctx.interest_species), "removed": list(removed)}
@@ -473,6 +535,10 @@ class ObservationAgent:
         if ctx.stops_and_removes_interest:
             self._execute(ctx, calls, "stop_tracking_and_remove_interest", {"species": ctx.species})
             return self._reply(calls, "demo")
+        if ctx.interest_removals:
+            self._execute(ctx, calls, ctx.target_tool,
+                          {"add": list(ctx.interest_species), "remove": list(ctx.interest_removals)})
+            return self._reply(calls, "demo")
         if ctx.target_requested:
             species = ctx.species if ctx.target_tool == "set_target" else list(ctx.interest_species)
             self._execute(ctx, calls, ctx.target_tool, {"species": species})
@@ -501,6 +567,14 @@ class ObservationAgent:
             name, result = entry["name"], entry["result"]
             if "error" in result:
                 statements.append(result["error"])
+                continue
+            if name == "update_interest_species":
+                for key, verb in (("removed", "관심종에서 뺐어요"), ("added", "관심종에 추가했어요")):
+                    if result[key]:
+                        labels = ", ".join(species_label(item) for item in result[key])
+                        statements.append(f"{labels}을 {verb}.")
+                if not (result["added"] or result["removed"]):
+                    statements.append("관심종 목록이 이미 요청하신 상태예요.")
                 continue
             species = result["species"]
             if name == "add_interest_species":
