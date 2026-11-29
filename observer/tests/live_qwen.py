@@ -106,19 +106,19 @@ class LiveQwenTest(unittest.TestCase):
         self.assertEqual(self.store.interest_species(), ("Chicken",))
 
     def test_registering_interest_species_calls_only_set_target(self):
-        calls = self.ask("Domestic Cat을 관심종으로 등록해 줘", ["set_target"])
+        calls = self.ask("Domestic Cat을 조사 대상종으로 등록해 줘", ["set_target"])
         self.assertEqual(calls[0]["result"], {"species": CAT})
         self.assertEqual(self.targets, [CAT])
         self.assertEqual(self.tracking, [])
 
     def test_registering_multiple_interest_species(self):
-        calls = self.ask("Domestic Cat과 Bobcat을 관심종에 추가해 줘", ["add_interest_species"])
+        calls = self.ask("Domestic Cat과 Bobcat을 조사 대상종에 추가해 줘", ["add_interest_species"])
         self.assertEqual(calls[0]["result"], {"species": [CAT, "Bobcat"]})
         self.assertEqual(self.targets, [(CAT, "Bobcat")])
         self.assertEqual(self.tracking, [])
 
     def test_removing_interest_species(self):
-        calls = self.ask("관심종에서 Chicken 지워줘", ["remove_interest_species"])
+        calls = self.ask("조사 대상종에서 Chicken 지워줘", ["remove_interest_species"])
         self.assertEqual(calls[0]["result"], {"species": ["Chicken"], "removed": ["Chicken"]})
         self.assertEqual(self.tracking, [])
 
@@ -127,7 +127,7 @@ class LiveQwenTest(unittest.TestCase):
         fixture = Path(__file__).resolve().parents[1] / "static" / "demo-scene.jpg"
         obs = Observer(self.store, DemoDevices(fixture))
         self.client = create_app(obs, llama_url="http://127.0.0.1:8081").test_client()
-        call = self.ask("집 고양이 관심종에서 지워주고 닭 관심종에 등록해줘", ["update_interest_species"])[0]
+        call = self.ask("집 고양이 조사 대상종에서 지워주고 닭 조사 대상종에 등록해줘", ["update_interest_species"])[0]
         self.assertEqual(call["result"], {"added": ["Chicken"], "removed": [CAT]})
         self.assertEqual(self.store.interest_species(), ("Bobcat", "Chicken"))
 

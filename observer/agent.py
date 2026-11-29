@@ -142,15 +142,16 @@ _KOREAN_CANDIDATES.update({
     "곰": ("American Black Bear",),
 })
 _SPECIES_NAMES = sorted(_EXACT_LABELS.keys() | _KOREAN_CANDIDATES.keys(), key=len, reverse=True)
+_TARGET_TERM = r"(?:조사\s*대상\s*종|대상\s*종|관심\s*종)"
 _SPECIES_TOKEN = re.compile(
     r"(?<![a-z가-힣])(" + "|".join(re.escape(k) for k in _SPECIES_NAMES) +
-    r")(?=$|[^a-z가-힣]|(?:이|가|의|를|을|은|는|으로|로|도|와|과|랑|하고|및|관심종|알림|추적|출현|관측|등장|기록))",
+    rf")(?=$|[^a-z가-힣]|(?:이|가|의|를|을|은|는|으로|로|도|와|과|랑|하고|및|{_TARGET_TERM}|알림|추적|출현|관측|등장|기록))",
     re.IGNORECASE
 )
 _ALL_SPECIES = re.compile(r"(?:모든|전체)\s*(?:동물|종)")
 _OBSERVATION_TERMS = re.compile(r"관측|목격|출현|등장|기록|나왔|나온|나오[는나]|나타났|나타난|봤|보였|비췄")
 _APPEARANCE_TERMS = r"알림|알려|통지|통보|(?:출현|등장)표시"
-_CONTROL_TERMS = re.compile(rf"관심종|추적|따라|쫓|{_APPEARANCE_TERMS}")
+_CONTROL_TERMS = re.compile(rf"{_TARGET_TERM}|추적|따라|쫓|{_APPEARANCE_TERMS}")
 _TARGET_LIST = r"동물(?:(?:이랑|하고|와|과|랑|및|,|·|/|&|and)동물)*"
 _POLITE_REQUEST = r"(?:줘요?|주세요|주십시오|줄래요?|달라(?:니까|고)?요?|(?:줄|주실)수있(?:어요?|나(?:요)?|을까(?:요)?))"
 _TARGET_POLITE = rf"{_POLITE_REQUEST}?"
@@ -174,16 +175,17 @@ _REMOVE_INTEREST_COMMAND = rf"(?:좀)?(?:(?:지워|빼){_TARGET_POLITE}|(?:지�
 _STOP_AND_REMOVE_INTEREST = re.compile(
     rf"{_TRACKING_SUBJECT}{_TRACKING_ACTION}(?:을|를)?"
     rf"(?:(?:끄|멈추|그만하|중지하|중단하)고|{_STOP_COMMAND})(?:,|그리고)?"
-    rf"(?:관심종(?:목록)?에서)?(?:도)?{_REMOVE_INTEREST_COMMAND}"
+    rf"(?:{_TARGET_TERM}(?:목록)?에서)?(?:도)?{_REMOVE_INTEREST_COMMAND}"
 )
 _TARGET_ORDER = re.compile(
-    rf"(?:{_TARGET_LIST}(?:을|를|은|는|도)?관심종(?:으로|로|에)?|"
-    rf"관심종(?:을|으로|로|에)?{_TARGET_LIST}(?:을|를|으로|로|도)?|"
-    rf"{_TARGET_LIST}(?:으로|로)관심종(?:을)?)"
+    rf"(?:{_TARGET_LIST}(?:을|를|은|는|도)?{_TARGET_TERM}(?:목록)?(?:으로|로|에)?|"
+    rf"{_TARGET_TERM}(?:목록)?(?:을|으로|로|에)?{_TARGET_LIST}(?:을|를|으로|로|도)?|"
+    rf"{_TARGET_LIST}(?:으로|로){_TARGET_TERM}(?:을)?)"
     rf"(?:등록|설정|지정|선택|추가){_TARGET_ENDING}"
 )
 _REMOVE_TARGET_ORDER = re.compile(
-    rf"(?:관심종(?:목록)?(?:에서)?{_TARGET_LIST}(?:을|를|은|는|도)?|{_TARGET_LIST}(?:을|를|은|는|도)?관심종(?:목록)?에서)"
+    rf"(?:{_TARGET_TERM}(?:목록)?(?:에서)?{_TARGET_LIST}(?:을|를|은|는|도)?|"
+    rf"{_TARGET_LIST}(?:을|를|은|는|도)?{_TARGET_TERM}(?:목록)?에서)"
     rf"{_REMOVE_INTEREST_COMMAND}"
 )
 _SHORT_ADD_INTEREST = re.compile(rf"{_TARGET_LIST}(?:을|를|은|는|도)?(?:등록|추가){_TARGET_ENDING}")
@@ -209,13 +211,13 @@ def _validate_topic(prompt):
     if missing_class:
         action = missing_class[1]
         where = "에서" if action in ("제거", "삭제") else "에"
-        raise ValueError(f"어떤 종을 {action}할까요? YOLO 클래스명을 넣어 ‘Domestic Cat을 관심종{where} {action}해 줘’처럼 입력해 주세요.")
+        raise ValueError(f"어떤 종을 {action}할까요? YOLO 클래스명을 넣어 ‘Domestic Cat을 조사 대상종{where} {action}해 줘’처럼 입력해 주세요.")
     if (compact.rstrip("?.!。？") not in _KOREAN_CANDIDATES
             and not (_OBSERVATION_TERMS.search(compact) or _CONTROL_TERMS.search(compact))):
         normalized_names = _SPECIES_TOKEN.sub("동물", " ".join(prompt.casefold().split()))
         normalized_names = normalized_names.replace(" ", "").rstrip("?.!。？")
         if _interest_change_order(normalized_names) is None:
-            raise ValueError("관심종 등록, 동물 출현 기록 조회, 자동 추적, 출현 표시 설정만 요청할 수 있어요.")
+            raise ValueError("조사 대상종 등록, 동물 출현 기록 조회, 자동 추적, 출현 표시 설정만 요청할 수 있어요.")
 
 
 @dataclass(frozen=True)
@@ -306,19 +308,19 @@ def _request_context(prompt):
 def _schemas(ctx):
     species = {"type": "string", "enum": [ctx.species]} if ctx.species else {"type": "null"}
     if ctx.stops_and_removes_interest:
-        return [_tool("stop_tracking_and_remove_interest", "자동 추적을 끄고 지정 종을 관심종에서 뺀다.",
+        return [_tool("stop_tracking_and_remove_interest", "자동 추적을 끄고 지정 종을 조사 대상종에서 뺀다.",
                       {"species": species})]
     if ctx.target_requested:
         if ctx.interest_removals:
             fields = {key: {"type": "array", "items": {"type": "string", "enum": list(names)},
                             "minItems": len(names), "maxItems": len(names)}
                       for key, names in (("add", ctx.interest_species), ("remove", ctx.interest_removals))}
-            return [_tool("update_interest_species", "지정한 관심종을 추가하고 제거한다.", fields)]
+            return [_tool("update_interest_species", "지정한 조사 대상종을 추가하고 제거한다.", fields)]
         if ctx.target_tool == "set_target":
-            return [_tool("set_target", "지정한 종을 관심종으로 등록한다.", {"species": species})]
+            return [_tool("set_target", "지정한 종을 조사 대상종으로 등록한다.", {"species": species})]
         names = list(ctx.interest_species)
-        description = ("지정한 종을 관심종 목록에서 제거한다." if ctx.remove_interest
-                       else "지정한 종을 관심종 목록에 추가한다.")
+        description = ("지정한 종을 조사 대상종 목록에서 제거한다." if ctx.remove_interest
+                       else "지정한 종을 조사 대상종 목록에 추가한다.")
         return [_tool(ctx.target_tool, description,
                       {"species": {"type": "array", "items": {"type": "string", "enum": names},
                                    "minItems": len(names), "maxItems": len(names)}})]
@@ -329,10 +331,10 @@ def _schemas(ctx):
     switch = {"species": species, "enabled": {"type": "boolean"}}
     tracking_enabled = ctx.tracking_enabled
     if tracking_enabled is not None:
-        tracking_description = "관심종에 추가하고 자동 추적을 켠다." if tracking_enabled else "자동 추적을 끈다."
+        tracking_description = "조사 대상종에 추가하고 자동 추적을 켠다." if tracking_enabled else "자동 추적을 끈다."
         return [_tool("set_tracking", tracking_description,
                       {**switch, "enabled": {"type": "boolean", "enum": [tracking_enabled]}})]
-    tracking = _tool("set_tracking", "관심종 자동 추적을 켜거나 끈다.", switch)
+    tracking = _tool("set_tracking", "조사 대상종 자동 추적을 켜거나 끈다.", switch)
     alert = _tool("set_alert", "대시보드의 출현 표시를 켜거나 끈다.", switch)
     if ctx.direct_alert():
         return [alert]
@@ -364,8 +366,9 @@ class ObservationAgent:
         if isinstance(ctx, SpeciesClarification):
             return ctx.reply(prompt.strip())
         interest_command = ctx.target_requested or ctx.stops_and_removes_interest
-        if not interest_command and "관심종" in ctx.text and re.search(r"추가|등록|지정|지워|빼|삭제|제거|제외", ctx.text):
-            raise ValueError("YOLO 클래스명과 관심종 추가 또는 제거 요청을 함께 입력해 주세요.")
+        if (not interest_command and re.search(_TARGET_TERM, ctx.text)
+                and re.search(r"추가|등록|지정|지워|빼|삭제|제거|제외", ctx.text)):
+            raise ValueError("YOLO 클래스명과 조사 대상종 추가 또는 제거 요청을 함께 입력해 주세요.")
         if (not interest_command and ctx.tracking_requested and ctx.tracking_enabled is None
                 and not (ctx.observation_requested or ctx.alert_requested)):
             raise ValueError(_TRACKING_REQUEST_HELP)
@@ -377,7 +380,7 @@ class ObservationAgent:
             else:
                 change_interest = self.set_target
             if change_interest is None:
-                raise AgentUnavailable("관심종 목록을 변경할 수 없어요.")
+                raise AgentUnavailable("조사 대상종 목록을 변경할 수 없어요.")
         if not self.single_request.acquire(blocking=False):
             raise AgentUnavailable("이전 에이전트 요청을 처리하고 있어요.")
         try:
@@ -417,7 +420,7 @@ class ObservationAgent:
     def _check_args(ctx, name, args):
         if ctx.stops_and_removes_interest:
             if name != "stop_tracking_and_remove_interest" or args != {"species": ctx.species}:
-                raise ValueError("추적 중단과 관심종 제거에 지정한 종을 확인해 주세요.")
+                raise ValueError("추적 중단과 조사 대상종 제거에 지정한 종을 확인해 주세요.")
             return
         if ctx.interest_removals:
             expected = {"add": ctx.interest_species, "remove": ctx.interest_removals}
@@ -435,7 +438,7 @@ class ObservationAgent:
                         not isinstance(names, list) or len(names) != len(ctx.interest_species)
                         or any(not isinstance(item, str) for item in names)
                         or set(names) != set(ctx.interest_species)))):
-                raise ValueError("관심종 함수나 클래스가 요청과 달라 실행하지 않았어요.")
+                raise ValueError("조사 대상종 함수나 클래스가 요청과 달라 실행하지 않았어요.")
             return
         allowed = {"get_daily_summary", "set_tracking", "set_alert"}
         if name not in allowed or args.get("species") != ctx.species:
@@ -490,11 +493,11 @@ class ObservationAgent:
         conditional = ctx.alert_requested and ctx.prior_observation
         system = "생태 관측 요청에 맞는 함수 하나를 호출한다. 모호하면 호출하지 않는다."
         if ctx.target_requested:
-            system = "관심종 변경 함수를 한 번 호출한다. 지정된 모든 클래스명을 그대로 사용한다."
+            system = "조사 대상종 변경 함수를 한 번 호출한다. 지정된 모든 클래스명을 그대로 사용한다."
         elif ctx.tracking_enabled is not None:
             system = "지정된 종과 켜기·끄기 값으로 set_tracking을 한 번 호출한다."
         elif ctx.stops_and_removes_interest:
-            system = "지정된 종으로 추적 중단과 관심종 제거 함수를 한 번 호출한다."
+            system = "지정된 종으로 추적 중단과 조사 대상종 제거 함수를 한 번 호출한다."
         elif "get_daily_summary" in offered:
             system += f" 조회일은 {ctx.day.isoformat()}(한국 시간)이다."
             if conditional:
@@ -570,26 +573,26 @@ class ObservationAgent:
                 statements.append(result["error"])
                 continue
             if name == "update_interest_species":
-                for key, verb in (("removed", "관심종에서 뺐어요"), ("added", "관심종에 추가했어요")):
+                for key, verb in (("removed", "조사 대상종에서 뺐어요"), ("added", "조사 대상종에 추가했어요")):
                     if result[key]:
                         labels = ", ".join(species_label(item) for item in result[key])
                         statements.append(f"{labels}을 {verb}.")
                 if not (result["added"] or result["removed"]):
-                    statements.append("관심종 목록이 이미 요청하신 상태예요.")
+                    statements.append("조사 대상종 목록이 이미 요청하신 상태예요.")
                 continue
             species = result["species"]
             if name == "add_interest_species":
                 labels = ", ".join(species_label(species_name) for species_name in species)
-                statements.append(f"관심종 목록에 추가했어요. {labels}")
+                statements.append(f"조사 대상종 목록에 추가했어요. {labels}")
                 continue
             if name == "remove_interest_species":
                 removed = result["removed"]
                 if removed:
                     labels = ", ".join(species_label(species_name) for species_name in removed)
-                    statements.append(f"관심종 목록에서 뺐어요. {labels}")
+                    statements.append(f"조사 대상종 목록에서 뺐어요. {labels}")
                 missing = [species_label(species_name) for species_name in species if species_name not in removed]
                 if missing:
-                    statements.append(f"등록된 관심종이 아니에요. {', '.join(missing)}")
+                    statements.append(f"등록된 조사 대상종이 아니에요. {', '.join(missing)}")
                 continue
             subject = species_label(species) if species in SPECIES else "모든 동물"
             if name == "get_daily_summary":
@@ -599,14 +602,14 @@ class ObservationAgent:
                     local_time = datetime.fromisoformat(last).astimezone(KST).strftime("%H:%M:%S")
                     statements.append(f"마지막 관측 {local_time} KST.")
             elif name == "set_target":
-                statements.append(f"{subject}을 관심종으로 등록했어요.")
+                statements.append(f"{subject}을 조사 대상종으로 등록했어요.")
             elif name == "set_tracking" and result["enabled"]:
-                statements.append(f"{subject}을 관심종에 포함해 자동 추적을 켰어요.")
+                statements.append(f"{subject}을 조사 대상종에 포함해 자동 추적을 켰어요.")
             elif name == "stop_tracking_and_remove_interest":
                 if result["removed"]:
-                    statements.append(f"자동 추적을 멈추고 관심종에서 {subject}을 뺐어요.")
+                    statements.append(f"자동 추적을 멈추고 조사 대상종에서 {subject}을 뺐어요.")
                 else:
-                    statements.append(f"자동 추적을 멈췄어요. 관심종에 {subject}이 없어요.")
+                    statements.append(f"자동 추적을 멈췄어요. 조사 대상종에 {subject}이 없어요.")
             else:
                 action = "자동 추적을" if name == "set_tracking" else "출현 표시를"
                 state = "켰어요" if result["enabled"] else "껐어요"

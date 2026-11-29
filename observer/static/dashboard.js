@@ -15,7 +15,7 @@ const dateKst = new Intl.DateTimeFormat("sv-SE", {
   year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Seoul"
 });
 const modes = {
-  off: "자동 추적 꺼짐", waiting: "관심종 대기 중", occluded: "대상 일시 가림",
+  off: "자동 추적 꺼짐", waiting: "조사 대상종 대기 중", occluded: "대상 일시 가림",
   tracking: "자동 추적 중", searching: "대상 재검출 대기", manual: "카메라 방향 조정 중", camera_error: "카메라 오류"
 };
 const sensorCards = all("[data-sensor]");
@@ -134,7 +134,7 @@ function showAppearance(event) {
   seenEvents.add(event.event_id);
   if (seenEvents.size > 300) seenEvents.delete(seenEvents.values().next().value);
   const species = speciesLabels.get(event.species) || event.species;
-  find("#appearance").textContent = `최근 관심종 출현 · ${species} · ${formatTime(event.observed_at)}`;
+  find("#appearance").textContent = `최근 조사 대상종 출현 · ${species} · ${formatTime(event.observed_at)}`;
   getRecords();
 }
 
