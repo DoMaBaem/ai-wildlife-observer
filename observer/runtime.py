@@ -143,6 +143,11 @@ class Observer:
             self.control.set_tracking(species, enabled)
             self.publish("state", self.control.state())
 
+    def agent_set_target(self, species):
+        with self.lock:
+            self.control.command("set_target", {"species": species})
+            self.publish("state", self.control.state())
+
     def button_pressed(self):
         with self.lock:
             if self.stopping.is_set():

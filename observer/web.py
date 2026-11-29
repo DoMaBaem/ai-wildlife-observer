@@ -8,7 +8,8 @@ from .domain import KST, SPECIES, species_label, utc_now
 def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모의 입력", pi=False):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024
-    agent = ObservationAgent(observer.store, observer.agent_tracking, llama_url)
+    agent = ObservationAgent(observer.store, observer.agent_tracking, llama_url,
+                             set_target=observer.agent_set_target)
 
     @app.errorhandler(ValueError)
     def invalid_input(error):

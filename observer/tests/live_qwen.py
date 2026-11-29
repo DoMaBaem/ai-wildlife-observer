@@ -22,7 +22,8 @@ class LiveQwenTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.store = Store(Path(directory.name))
         self.tracking = []
-        observer = SimpleNamespace(store=self.store, agent_tracking=self.track)
+        self.targets = []
+        observer = SimpleNamespace(store=self.store, agent_tracking=self.track, agent_set_target=self.targets.append)
         self.client = create_app(observer, llama_url="http://127.0.0.1:8081").test_client()
 
     def track(self, species, enabled):
@@ -79,6 +80,12 @@ class LiveQwenTest(unittest.TestCase):
         self.ask("Domestic Cat 추적을 켜 줘.", ["set_tracking"])
         self.assertEqual(self.tracking, [(CAT, True)])
         self.assertEqual(self.store.alerts(), [])
+
+    def test_registering_interest_species_calls_only_set_target(self):
+        calls = self.ask("Domestic Cat을 관심종으로 등록해 줘", ["set_target"])
+        self.assertEqual(calls[0]["result"], {"species": CAT})
+        self.assertEqual(self.targets, [CAT])
+        self.assertEqual(self.tracking, [])
 
 
 if __name__ == "__main__":

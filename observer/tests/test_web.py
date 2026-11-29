@@ -25,7 +25,9 @@ class DashboardTest(unittest.TestCase):
                 page = client.get("/")
                 self.assertEqual(page.status_code, 200)
                 self.assertIn(b"/video", page.data)
-                self.assertEqual(page.data.decode().count('<option value="Domestic Cat">집고양이 (Domestic Cat)</option>'), 2)
+                self.assertEqual(page.data.decode().count('<option value="Domestic Cat">집고양이 (Domestic Cat)</option>'), 1)
+                self.assertNotIn(b'id="species"', page.data)
+                self.assertIn(b'id="target-species"', page.data)
                 self.assertIn(b'src="/video?view=detections"', client.get("/?view=detections").data)
                 self.assertFalse(observer.control.enabled)
                 with client.get("/video?view=detections", buffered=False) as annotated:
@@ -40,6 +42,12 @@ class DashboardTest(unittest.TestCase):
                     self.assertIn(b"\xff\xd8", packet)
                 finally:
                     video.close()
+                registration = client.post("/api/agent", json={"message": "Domestic Cat을 관심종으로 등록해 줘"})
+                self.assertEqual(registration.status_code, 200)
+                self.assertEqual(registration.get_json()["calls"][0]["name"], "set_target")
+                state = client.get("/api/demo/state").get_json()["state"]
+                self.assertEqual(state["target_species"], "Domestic Cat")
+                self.assertFalse(state["auto_enabled"])
                 body = {"request_id": "smoke", "action": "set_auto", "enabled": True}
                 state = client.post("/api/demo/command", json=body).get_json()
                 self.assertTrue(state["auto_enabled"])

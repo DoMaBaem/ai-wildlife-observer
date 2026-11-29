@@ -3,10 +3,10 @@ import {LiveSensorHistory} from "./live-history.mjs";
 const find = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
 const wsPort = document.body.dataset.mqttPort;
-const species = find("#species");
 const toggle = find("#toggle");
 const commandFeedback = find("#command-feedback");
-const speciesLabels = new Map([...species.options].map((option) => [option.value, option.textContent]));
+const speciesLabels = new Map(all('#records-form select[name="species"] option')
+  .map((option) => [option.value, option.textContent]));
 const timeKst = new Intl.DateTimeFormat("ko-KR", {
   hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Seoul"
 });
@@ -47,7 +47,6 @@ async function request(path, body) {
 
 function updateControls() {
   const busy = !connected || !lastState || Boolean(pending);
-  species.disabled = busy;
   for (const element of [toggle, ...all("[data-direction]")]) {
     element.disabled = busy || lastState.motion_ready === false;
   }
@@ -56,7 +55,7 @@ function updateControls() {
 function renderState(state) {
   if (!state) return;
   lastState = state;
-  species.value = state.target_species || "";
+  find("#target-species").textContent = speciesLabels.get(state.target_species) || state.target_species || "등록 없음";
   toggle.textContent = state.auto_enabled ? "켜짐" : "꺼짐";
   toggle.setAttribute("aria-pressed", String(state.auto_enabled));
   const badge = find("#mode");
@@ -79,7 +78,6 @@ function finishCommand(message) {
   pending = undefined;
   commandFeedback.textContent = message;
   updateControls();
-  if (lastState) species.value = lastState.target_species || "";
 }
 
 async function command(action, values) {
@@ -308,7 +306,6 @@ function restorePhotoFocus(id) {
 
 photoDialog.addEventListener("close", () => restorePhotoFocus(photoDialog.dataset.photoId));
 
-species.addEventListener("change", () => command("set_target", {species: species.value || null}));
 toggle.addEventListener("click", () => command("set_auto", {enabled: !lastState.auto_enabled}));
 for (const button of all("[data-direction]")) {
   button.addEventListener("click", () => command("move_camera", {direction: button.dataset.direction}));

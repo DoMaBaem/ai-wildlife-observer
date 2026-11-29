@@ -35,7 +35,9 @@ class ModelContractTest(unittest.TestCase):
     def setUp(self):
         self.store = Mock()
         self.set_tracking = Mock()
-        self.agent = ObservationAgent(self.store, self.set_tracking, "http://127.0.0.1:8081")
+        self.set_target = Mock()
+        self.agent = ObservationAgent(self.store, self.set_tracking, "http://127.0.0.1:8081",
+                                      set_target=self.set_target)
         self.today = patch("observer.agent._today", return_value=DAY)
         self.today.start()
         self.addCleanup(self.today.stop)
@@ -84,6 +86,28 @@ class ModelContractTest(unittest.TestCase):
         confirmed = self.agent.request(choices[0]["message"])
         self.assertEqual(confirmed["provider"], "qwen")
         self.store.daily_summary.assert_called_once_with(DAY, CAT)
+
+    def test_target_registration_requires_exact_class_and_its_own_tool(self):
+        pending = self.agent.request("고양이를 관심종으로 등록해 줘")
+        self.assertEqual(pending["calls"], [])
+        self.transport.assert_not_called()
+        self.set_target.assert_not_called()
+
+        for call in (enable("set_tracking"), tool_response("set_target", {"species": "Dog"}),
+                     tool_response("set_target", {"species": CAT, "enabled": True})):
+            with self.subTest(call=call), self.assertRaises(ValueError):
+                self.transport.side_effect = [model_message(call)]
+                self.agent.request(pending["species_choices"][0]["message"])
+        self.set_target.assert_not_called()
+        self.set_tracking.assert_not_called()
+
+        self.transport.side_effect = [model_message(tool_response("set_target", {"species": CAT}))]
+        result = self.agent.request("관심종을 Domestic Cat으로 지정해 줘")
+        self.assertEqual(result["calls"][0]["result"], {"species": CAT})
+        self.set_target.assert_called_once_with(CAT)
+        self.set_tracking.assert_not_called()
+        request = json.loads(self.transport.call_args.args[0].data)
+        self.assertEqual([tool["function"]["name"] for tool in request["tools"]], ["set_target"])
 
     def test_private_and_unrelated_requests_never_reach_any_tools(self):
         for prompt in ("사용자 전화번호 알려줘", "보안 서류 열어 줘",
