@@ -157,9 +157,9 @@ class ObservationAgent:
         finally:
             self.single_request.release()
 
-    def _select(self, messages, schemas):
+    def _select(self, messages, schemas, *, tool_choice="auto"):
         payload = {"model": "qwen", "messages": messages, "tools": schemas,
-                   "tool_choice": "auto", "temperature": 0, "max_tokens": 192}
+                   "tool_choice": tool_choice, "temperature": 0, "max_tokens": 192}
         request = Request(self.llama_url.rstrip("/") + "/v1/chat/completions",
                           data=json.dumps(payload, ensure_ascii=False).encode(),
                           headers={"Content-Type": "application/json"})
@@ -246,9 +246,14 @@ class ObservationAgent:
         if record["count"] == 0:
             return self._reply(calls, "qwen")
         feedback = record if name == "get_daily_summary" else {"applied": False, "verified_observation": record}
+        messages[0] = {"role": "system", "content": system + " 실제 조회로 조건이 충족되었다. "
+                       "이제 set_alert 함수를 정확히 한 번 호출해 해당 종의 enabled를 true로 설정한다."}
         messages.append({"role": "assistant", "content": "", "tool_calls": [first]})
         messages.append({"role": "tool", "tool_call_id": first["id"], "content": json.dumps(feedback, ensure_ascii=False)})
-        _, name, args = self._select(messages, [s for s in schemas if s["function"]["name"] == "set_alert"])
+        alert = _tool("set_alert", "확인된 대상 종의 다음 출현 알림을 켠다.",
+                      {"species": {"type": "string", "enum": [ctx.species]},
+                       "enabled": {"type": "boolean", "enum": [True]}})
+        _, name, args = self._select(messages, [alert], tool_choice="required")
         if name != "set_alert" or args.get("enabled") is not True:
             raise ValueError("관측 조건은 충족했지만 올바른 알림 설정이 선택되지 않았어요.")
         self._execute(ctx, calls, name, args)

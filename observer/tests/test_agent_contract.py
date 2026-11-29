@@ -80,6 +80,11 @@ class ModelContractTest(unittest.TestCase):
         self.assertEqual(second["messages"][-1]["tool_call_id"], "tool-1")
         self.assertEqual(json.loads(second["messages"][-1]["content"])["count"], 2)
         self.assertEqual([t["function"]["name"] for t in second["tools"]], ["set_alert"])
+        self.assertEqual(first["tool_choice"], "auto")
+        self.assertEqual(second["tool_choice"], "required")
+        permitted = second["tools"][0]["function"]["parameters"]["properties"]
+        self.assertEqual(permitted["species"]["enum"], [CAT])
+        self.assertEqual(permitted["enabled"]["enum"], [True])
 
     def test_date_bound_scoped_read_only_and_explicit_controls(self):
         self.transport.side_effect = [model_message(summary(DAY.isoformat())), model_message(enable("set_tracking")),
