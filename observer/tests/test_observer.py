@@ -26,6 +26,20 @@ class StoreTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name))
 
+    def test_rejected_event_keeps_photo_and_is_excluded_from_counts(self):
+        self.store.record_frame("demo", AT, [cat(), cat(2)], FIXTURE.read_bytes(), None)
+        day = (AT + timedelta(hours=9)).date()
+        with self.store.connect() as db:
+            db.execute("INSERT INTO rejected_observations SELECT observation_events_id, ? "
+                       "FROM observation_events WHERE track_id = 1", ("lens obscured",))
+        self.store.record_frame("demo", AT + timedelta(seconds=1), [cat()], b"", (1, 90, 90))
+        self.assertEqual([row["track_id"] for row in self.store.observations(day, CAT)], [2])
+        self.assertEqual(self.store.daily_summary(day, CAT)["count"], 1)
+        self.assertTrue((self.store.photos / "demo-1.jpg").is_file())
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM observation_events").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM auto_tracking_details").fetchone()[0], 0)
+
     def test_off_then_on_creates_one_observation_and_one_tracking_row(self):
         self.store.add_sample(AT - timedelta(seconds=20), 25, 61, 1200)
         self.store.add_sample(AT + timedelta(seconds=20), 30, 63, 1400)

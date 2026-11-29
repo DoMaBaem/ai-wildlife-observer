@@ -37,6 +37,16 @@ CREATE INDEX IF NOT EXISTS sensor_time ON sensor_readings (measured_at);
 CREATE INDEX IF NOT EXISTS observation_time ON observation_events (first_seen_at);
 CREATE INDEX IF NOT EXISTS observation_species_time ON observation_events (species, first_seen_at);
 CREATE TABLE IF NOT EXISTS alert_rules (species TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS rejected_observations (
+    observation_events_id INTEGER PRIMARY KEY REFERENCES observation_events ON DELETE CASCADE,
+    reason TEXT NOT NULL
+);
+CREATE VIEW IF NOT EXISTS accepted_observations AS
+    SELECT e.* FROM observation_events AS e
+    WHERE NOT EXISTS (
+        SELECT 1 FROM rejected_observations AS r
+        WHERE r.observation_events_id = e.observation_events_id
+    );
 """
 
 
@@ -96,10 +106,15 @@ class Store:
             with self.connect() as db:
                 for detection in detections:
                     event = db.execute(
-                        "SELECT observation_events_id FROM observation_events WHERE run_id = ? AND track_id = ?",
+                        """SELECT e.observation_events_id, r.reason AS rejected
+                           FROM observation_events AS e
+                           LEFT JOIN rejected_observations AS r USING (observation_events_id)
+                           WHERE e.run_id = ? AND e.track_id = ?""",
                         (run_id, detection.track_id),
                     ).fetchone()
                     if event:
+                        if event["rejected"] is not None:
+                            continue
                         event_id = event["observation_events_id"]
                         db.execute(
                             "UPDATE observation_events SET last_seen_at = ?, confidence = ? "
@@ -156,7 +171,7 @@ class Store:
             rows = db.execute(
                 """SELECT e.*, s.temperature_c, s.humidity_pct, s.light_raw,
                           a.first_tracked_at, a.pan_deg, a.tilt_deg
-                   FROM observation_events AS e
+                   FROM accepted_observations AS e
                    LEFT JOIN sensor_readings AS s USING (sensor_readings_id)
                    LEFT JOIN auto_tracking_details AS a USING (observation_events_id)
                    WHERE e.first_seen_at >= :start AND e.first_seen_at < :end
@@ -170,7 +185,7 @@ class Store:
         with self.connect() as db:
             row = db.execute(
                 """SELECT COUNT(*) AS count, MAX(last_seen_at) AS last_seen_at
-                   FROM observation_events WHERE first_seen_at >= :start AND first_seen_at < :end
+                   FROM accepted_observations WHERE first_seen_at >= :start AND first_seen_at < :end
                    AND (:species IS NULL OR species = :species)""",
                 {"start": _midnight(day), "end": _midnight(day + timedelta(days=1)), "species": species},
             ).fetchone()

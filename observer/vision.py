@@ -5,6 +5,26 @@ from PIL import Image
 from .domain import Detection, SPECIES
 
 
+def is_obscured_detection(image, bounds):
+    left, top, right, bottom = bounds
+    if (right - left) * (bottom - top) < 0.75:
+        return False
+
+    # A hand close to the lens can fill almost the whole detection with a smooth patch.
+    # Ignore the outer edges of the box so the visible background does not mask that.
+    import cv2
+    from numpy import count_nonzero
+
+    height, width = image.shape[:2]
+    x1, x2 = round(left * width), round(right * width)
+    y1, y2 = round(top * height), round(bottom * height)
+    x_pad, y_pad = (x2 - x1) // 8, (y2 - y1) // 8
+    core = image[y1 + y_pad:y2 - y_pad, x1 + x_pad:x2 - x_pad]
+    intensity = cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
+    edges = cv2.Laplacian(intensity, cv2.CV_32F)
+    return count_nonzero(abs(edges) >= 8) / edges.size < 0.03
+
+
 class WildlifeDetector:
     """Run the same NCNN model and persistent ByteTrack instance for one video stream."""
 
@@ -29,5 +49,7 @@ class WildlifeDetector:
             species = result.names[int(label)]
             if species not in SPECIES:
                 raise ValueError(f"Unexpected model class: {species}")
+            if is_obscured_detection(bgr, box):
+                continue
             detections.append(Detection(int(track_id), species, float(score), tuple(box)))
         return image, detections

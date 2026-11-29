@@ -23,7 +23,7 @@ def snapshot(db, day):
     with db:
         db.execute("BEGIN")
         count, last = db.execute(
-            "SELECT COUNT(*), MAX(last_seen_at) FROM observation_events "
+            "SELECT COUNT(*), MAX(last_seen_at) FROM accepted_observations "
             "WHERE species = ? AND first_seen_at >= ? AND first_seen_at < ?", (CAT, *bounds)
         ).fetchone()
         enabled = db.execute("SELECT 1 FROM alert_rules WHERE species = ?", (CAT,)).fetchone()
