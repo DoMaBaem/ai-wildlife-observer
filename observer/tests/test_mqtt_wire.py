@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import os
 from queue import Empty, Queue
 import shutil
 import socket
@@ -22,12 +23,13 @@ class BrokerTest(unittest.TestCase):
             tcp_socket.bind(("127.0.0.1", 0))
             ws_socket.bind(("127.0.0.1", 0))
             tcp_port, ws_port = tcp_socket.getsockname()[1], ws_socket.getsockname()[1]
-        with TemporaryDirectory() as temp:
+        with (TemporaryDirectory() as temp,
+              TemporaryDirectory(dir=os.environ.get("MOSQUITTO_TEST_CONFIG_DIR")) as config_dir):
             path = Path(temp)
-            config = path / "mosquitto.conf"
+            config = Path(config_dir) / "mosquitto.conf"
             config.write_text(f"listener {tcp_port} 127.0.0.1\nprotocol mqtt\n"
                               f"listener {ws_port} 127.0.0.1\nprotocol websockets\nallow_anonymous true\n")
-            process = subprocess.Popen(["mosquitto", "-c", str(config)], stderr=subprocess.DEVNULL)
+            process = subprocess.Popen(["mosquitto", "-c", str(config)])
             try:
                 deadline = monotonic() + 8
                 while True:

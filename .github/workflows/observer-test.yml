@@ -22,8 +22,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y mosquitto
+          sudo install -d -o "$USER" /etc/mosquitto/observer-tests
           python -m pip install -r observer/requirements.txt
       - name: Test application and dashboard script
+        env:
+          MOSQUITTO_TEST_CONFIG_DIR: /etc/mosquitto/observer-tests
         run: |
           python -m unittest discover -s observer/tests -v
           node --check observer/static/dashboard.js
