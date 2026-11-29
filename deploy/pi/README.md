@@ -10,7 +10,7 @@ cd ai-wildlife-observer
 bash deploy/pi/setup.sh
 ```
 
-설치 스크립트는 시스템 Python과 호환되는 Picamera2, GPIO 및 통신 패키지를 apt로 설치하고, 시스템 패키지를 볼 수 있는 가상환경에 모델 실행 패키지를 설치한다. 대시보드에서 사용하는 Chart.js와 Paho JavaScript도 이때 받아 파이가 직접 제공한다.
+설치 스크립트는 시스템 Python과 호환되는 Picamera2, GPIO 및 통신 패키지를 apt로 설치하고, 시스템 패키지를 볼 수 있는 가상환경에 모델 실행 패키지를 설치한다. Chart.js, Paho JavaScript, 한글 웹 글꼴 Pretendard도 이때 받아 파이가 대시보드에 직접 제공한다. 첫 센서값을 기다리는 동안 표시하는 Skullet은 저장소에 포함되어 있다.
 
 ## 2. 카메라와 통신 핀
 

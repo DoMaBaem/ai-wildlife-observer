@@ -1,4 +1,5 @@
 import {LiveSensorHistory} from "./live-history.mjs";
+import {createSkeletonBox, removeStyles} from "./lib/skullet-0.0.3/index.mjs";
 
 const find = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
@@ -20,6 +21,24 @@ const modes = {
 const sensorCards = all("[data-sensor]");
 const seriesKeys = sensorCards.map((card) => card.dataset.sensor);
 const live = new LiveSensorHistory(seriesKeys);
+const chartCaption = document.createElement("p");
+chartCaption.className = "chart-caption";
+find("#sensor-feedback").before(chartCaption);
+const periodLabels = {
+  live: "최근 측정 20회 · 지수이동평균(EMA)",
+  day: "최근 30일 · 일평균과 최저–최고 범위",
+  week: "최근 12주 · 주평균과 최저–최고 범위",
+  month: "최근 12개월 · 월평균과 최저–최고 범위"
+};
+chartCaption.textContent = "숫자는 최신 측정값 · " + periodLabels.live;
+for (const card of sensorCards) {
+  const value = card.querySelector("[data-value]");
+  value.setAttribute("aria-busy", "true");
+  value.setAttribute("aria-label", "첫 센서 측정값 수신 대기");
+  const box = createSkeletonBox({width: "2.4em", height: ".7em", radius: 3});
+  box.setAttribute("aria-hidden", "true");
+  value.replaceChildren(box);
+}
 const seenEvents = new Set();
 const charts = new Map();
 let lastState;
@@ -129,6 +148,7 @@ function connection(status) {
   connected = status;
   const transport = wsPort ? "MQTT" : "로컬";
   find("#connection").textContent = document.body.dataset.device + " · " + transport + (connected ? " 연결" : " 끊김");
+  find("#connection").dataset.connected = String(connected);
   updateControls();
 }
 
@@ -204,6 +224,22 @@ async function primeTelemetry() {
     receiveSamples(history.items);
   } catch {
     find("#sensor-feedback").textContent = "센서 이력을 불러오지 못했어요.";
+  } finally {
+    for (const value of all("[data-value][aria-busy]")) {
+      if (value.firstElementChild) value.textContent = "–";
+      value.removeAttribute("aria-busy");
+      value.removeAttribute("aria-label");
+      removeStyles();
+    }
+    if (period === "live" && !live.rows.length) renderCharts([]);
+  }
+}
+
+function labelTimeAxis(scale) {
+  const ticks = scale.ticks;
+  const limit = scale.chart.width < 275 ? 2 : 4;
+  if (ticks.length > limit) {
+    scale.ticks = Array.from({length: limit}, (_, i) => ticks[Math.round(i * (ticks.length - 1) / (limit - 1))]);
   }
 }
 
@@ -212,28 +248,51 @@ function renderCharts(items) {
     find("#sensor-feedback").textContent = "Chart.js를 불러오지 못했어요.";
     return;
   }
+  const realtime = period === "live";
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
   const entries = live.rows;
-  const labels = period === "live" ? entries.map((row) => formatTime(row.sampled_at))
+  const labels = realtime ? entries.map((row) => formatTime(row.sampled_at))
     : items.map((row) => period === "month" ? row.start.slice(0, 7) : row.start);
   seriesKeys.forEach((key, index) => {
-    const data = period === "live" ? entries.map((sample) => displayValue(key, sample.smoothed[key]))
+    const card = sensorCards[index];
+    const color = getComputedStyle(card).getPropertyValue("--series").trim();
+    const data = realtime ? entries.map((sample) => displayValue(key, sample.smoothed[key]))
       : items.map((row) => displayValue(key, row[key].avg));
-    const metric = {label: period === "live" ? "EMA" : "평균", data, borderColor: "#ac5c2d",
-      borderWidth: 2, pointRadius: 0, tension: 0.12, spanGaps: false};
-    const bounds = (name, label) => ({data: items.map((row) => displayValue(key, row[key][name])),
-      label, borderWidth: 0, pointRadius: 0, spanGaps: false, backgroundColor: "#d9956644"});
-    const datasets = period === "live" ? [metric] : [metric, bounds("min", "최소"),
-      {...bounds("max", "최대"), fill: 1}];
+    const datasets = [{label: realtime ? "EMA" : "평균", data, borderColor: color,
+      backgroundColor: color, borderWidth: 2, pointRadius: realtime ? 1.7 : 3.5,
+      pointHoverRadius: 5, spanGaps: false}];
+    if (!realtime) {
+      datasets.push({type: "bar", label: "최저–최고", order: 1, backgroundColor: color + "42",
+        maxBarThickness: 16, data: items.map((row, i) => {
+          const {min, max} = row[key];
+          return {x: labels[i], y: min == null || max == null ? null : [displayValue(key, min), displayValue(key, max)]};
+        })});
+    }
+    const canvas = card.querySelector("canvas");
+    const count = data.filter((v) => v != null).length;
+    canvas.setAttribute("aria-label", card.querySelector("h3").textContent + " · " + periodLabels[period] + " · 유효 구간 " + count + "개");
+    card.querySelector(".chart-wrap").dataset.empty = String(!count);
     if (charts.has(key)) {
       const chart = charts.get(key);
       chart.data = {labels, datasets};
+      chart.options.scales.x.offset = !realtime;
       chart.update("none");
     } else {
-      const chart = new Chart(sensorCards[index].querySelector("canvas"), {
+      const chart = new Chart(canvas, {
         type: "line", data: {labels, datasets},
-        options: {animation: false, maintainAspectRatio: false, plugins: {legend: {display: false}},
+        options: {animation: false, maintainAspectRatio: false, plugins: {legend: {display: false},
+          tooltip: {callbacks: {label: (ctx) => {
+            const unit = card.querySelector(".value small").textContent;
+            const values = ctx.dataset.type === "bar" ? ctx.raw.y : [ctx.parsed.y];
+            return values ? ctx.dataset.label + "  " + values.map((v) => v.toFixed(2)).join("–") + " " + unit : "";
+          }}}},
           interaction: {mode: "index", intersect: false},
-          scales: {x: {ticks: {maxTicksLimit: 4, maxRotation: 0}}, y: {ticks: {maxTicksLimit: 4}}}}
+          scales: {
+            x: {offset: !realtime, grid: {display: false}, border: {display: false}, afterBuildTicks: labelTimeAxis,
+              ticks: {color: "#58685e", autoSkip: false, maxRotation: 0, font: {size: 10}}},
+            y: {beginAtZero: false, grid: {color: "#dce5dd"}, border: {display: false},
+              ticks: {color: "#58685e", maxTicksLimit: 4, font: {size: 10}}}
+          }}
       });
       charts.set(key, chart);
     }
@@ -242,6 +301,7 @@ function renderCharts(items) {
 
 async function changePeriod(selection) {
   period = selection;
+  chartCaption.textContent = "숫자는 최신 측정값 · " + periodLabels[selection];
   const current = ++historyRequest;
   for (const button of all("[data-period]")) {
     button.setAttribute("aria-pressed", String(button.dataset.period === period));

@@ -1,31 +1,39 @@
-.section-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }
-.sensor-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
-.sensor .value { margin:.35rem 0; font-size:1.6rem; font-weight:700; font-variant-numeric:tabular-nums; }
-.chart-wrap { height:126px; position:relative; }
-.small-status { font-size:.82rem; margin:.45rem 0; min-height:1em; }
-.small-status:empty { display:none; }
-.provider { margin-left:auto; color:inherit; opacity:.72; font-size:.73rem; }
-.record-filters { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-.record-filters input, .record-filters button, .range-group button { font:inherit; padding:.4rem .65rem; border:1px solid #dad9d3; border-radius:7px; background:Canvas; color:CanvasText; }
-.range-group { display:flex; flex-wrap:wrap; gap:4px; }
-.range-group button[aria-pressed="true"] { background:#292b27; color:white; border-color:#292b27; }
-.table-scroll { overflow:auto; }
-#observation-list [data-photo-id] { border:0; padding:.2rem .4rem; background:none; text-decoration:underline; text-underline-offset:.2em; }
-#observation-photo { width:min(90vw,52rem); max-height:90vh; box-sizing:border-box; border:1px solid #dad9d3; border-radius:10px; padding:1rem; }
-#observation-photo::backdrop { background:rgba(20,25,20,.65); }
-#observation-photo header { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:.75rem; }
-#observation-photo h3 { margin:0; }
-#photo-image { display:block; width:100%; max-height:70vh; object-fit:contain; }
-#camera-state { min-width:8rem; }
-#appearance { color:#8b4c22; }
-.preview-status { white-space:nowrap; }
-[hidden] { display:none !important; }
-:disabled { cursor:not-allowed; opacity:.58; }
-@media(max-width:720px) { .sensor-grid { grid-template-columns:1fr; } }
+.environment, .records { margin-top: clamp(24px, 3.3vw, 44px); scroll-margin-top: 12px; }
+.section-head h2 { font-size: clamp(1.3rem, 2vw, 1.65rem); }
+.chart-caption, .small-status { font-size: .84rem; color: var(--muted); margin-block: 5px 9px; }
+.small-status:empty { display: none; }
+.range-group, .record-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.range-group { gap: 2px; padding: 3px; border-radius: 9px; border: 1px solid var(--line); background: #e8eee7; }
+.range-group button { padding: 4px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: .84rem; white-space: nowrap; }
+.range-group button[aria-pressed="true"] { background: var(--forest); color: #fff; }
+.sensor-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.sensor { --series: #ac531e; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; gap: 8px; min-width: 0; padding: 14px clamp(10px,1.2vw,18px) 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.sensor[data-sensor="humidity_pct"] { --series: #246a83; }
+.sensor[data-sensor="light_adc"] { --series: #497132; }
+.sensor h3 { display: flex; align-items: center; gap: 7px; font-size: .96rem; }
+.sensor h3::before { content: ""; width: 12px; height: 3px; border-radius: 2px; background: var(--series); }
+.sensor .value { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; font-size: clamp(1.4rem,2.2vw,1.85rem); font-weight: 680; font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
+.value small { font-size: .78rem; color: var(--muted); letter-spacing: normal; }
+.value [aria-busy] { --skullet-base: #dfe7dc; --skullet-highlight: #f1f5ec; }
+.chart-wrap { grid-column: 1 / -1; position: relative; min-width: 0; height: clamp(128px,13vw,166px); }
+.chart-wrap canvas { display: block; }
+.chart-wrap[data-empty="true"]::after { content: "측정값 없음"; position: absolute; inset: 35% 0 auto; text-align: center; font-size: .8rem; color: var(--muted); pointer-events: none; }
 
-.species-choices { display: flex; flex-wrap: wrap; gap: 6px; }
-.species-choices:empty { display: none; }
-.species-choices button { font: inherit; padding: .4rem .65rem; color: inherit; background: #fff; border: 1px solid var(--hairline); border-radius: 6px; }
-.interest-species { align-items: start; }
-.interest-species ul { margin: 0; padding: 0; list-style: none; text-align: end; max-height: 8rem; overflow-y: auto; overflow-wrap: anywhere; }
-.interest-species li + li { margin-top: .2rem; }
+.record-filters input, .record-filters .select { max-width: 100%; }
+.table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { width: 100%; border-collapse: collapse; text-align: left; font-size: .88rem; font-variant-numeric: tabular-nums; }
+td, th { padding: 10px 14px; white-space: nowrap; border-bottom: 1px solid #e3e9e1; }
+th { color: #3c5547; background: #e7eee5; font-size: .78rem; font-weight: 650; }
+tbody tr:last-child td { border-bottom: 0; }
+#observation-list [data-photo-id] { border: 0; background: none; padding: 2px 5px; color: var(--forest); text-decoration: underline; text-underline-offset: .2em; }
+#observation-photo { width: min(90vw, 52rem); max-height: 90vh; border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--surface); }
+#observation-photo::backdrop { background: rgb(13 32 23 / .72); }
+#observation-photo header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+#photo-image { display: block; width: 100%; max-height: 72vh; object-fit: contain; }
+#appearance { color: #874414; }
+@media (max-width: 820px) { .sensor-grid { grid-template-columns: 1fr; } }
+@media (max-width: 590px) {
+  .record-filters { width: 100%; }
+  .record-filters .select { flex: 1; }
+  td, th { padding: 8px 10px; }
+}
