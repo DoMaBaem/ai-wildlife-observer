@@ -146,7 +146,9 @@ class SpeciesClarification:
                  lambda match: name if match[0].casefold() == self.term else match[0], prompt)}
             for name in _KOREAN_CANDIDATES[self.term]
         ]
-        return {"answer": "어느 YOLO 클래스를 뜻하는지 선택해 주세요.",
+        labels = ", ".join(choice["label"] for choice in choices)
+        answer = f"‘{self.term}’에 해당하는 YOLO 클래스 후보는 {labels}입니다. 사용할 클래스를 골라 주세요."
+        return {"answer": answer,
                 "calls": [], "provider": "clarification", "species_choices": choices}
 
 

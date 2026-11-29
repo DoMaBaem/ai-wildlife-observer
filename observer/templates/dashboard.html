@@ -35,7 +35,10 @@
       <div class="camera-head"><h2 id="camera-title">{{ 'YOLO 검출 결과' if show_detections else '카메라 피드' }}</h2>
         <a href="{{ url_for('dashboard') if show_detections else url_for('dashboard', view='detections') }}">{{ '실시간 영상 보기' if show_detections else 'YOLO 검출 결과 보기' }}</a></div>
       <figure class="frame"><img src="{{ url_for('video', view='detections') if show_detections else url_for('video') }}" alt="{{ camera_label }} 관측 영상"></figure>
-      <div class="camera-footer"><span id="camera-state">프레임 대기 중</span><span class="mono" id="angles"></span></div>
+      <div class="camera-footer">
+        <span id="camera-state" data-ready-label="{{ 'YOLO 추론 속도로 갱신 중' if show_detections else '영상 수신 중' }}">프레임 대기 중</span>
+        <span class="mono" id="angles"></span>
+      </div>
     </section>
     <aside class="console">
       <section class="controls" aria-labelledby="control-title">

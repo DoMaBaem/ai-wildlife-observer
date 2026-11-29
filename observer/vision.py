@@ -21,7 +21,9 @@ def is_obscured_detection(image, bounds):
     x_pad, y_pad = (x2 - x1) // 8, (y2 - y1) // 8
     core = image[y1 + y_pad:y2 - y_pad, x1 + x_pad:x2 - x_pad]
     intensity = cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
-    edges = cv2.Laplacian(intensity, cv2.CV_32F)
+    # Suppress sensor noise before measuring the texture of an out-of-focus subject.
+    smoothed = cv2.GaussianBlur(intensity, (3, 3), 0)
+    edges = cv2.Laplacian(smoothed, cv2.CV_32F)
     return count_nonzero(abs(edges) >= 8) / edges.size < 0.03
 
 

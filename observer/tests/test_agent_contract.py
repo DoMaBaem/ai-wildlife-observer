@@ -74,6 +74,8 @@ class ModelContractTest(unittest.TestCase):
         choices = result["species_choices"]
         self.assertEqual([choice["label"] for choice in choices],
                          ["집고양이 (Domestic Cat)", "밥캣 (Bobcat)"])
+        for choice in choices:
+            self.assertIn(choice["label"], result["answer"])
         self.transport.assert_not_called()
         self.store.daily_summary.assert_not_called()
         self.store.set_alert.assert_not_called()

@@ -64,8 +64,9 @@ function renderState(state) {
   badge.textContent = modes[state.mode] ?? state.mode;
   find("#angles").textContent = state.motion_ready === false ? "서보 보정 필요" :
     "팬 " + state.pan_deg + "° · 틸트 " + state.tilt_deg + "°";
-  find("#camera-state").textContent = state.camera_ok
-    ? (state.mode === "tracking" ? "추적 ID " + state.track_id : "영상 수신 중")
+  const cameraState = find("#camera-state");
+  cameraState.textContent = state.camera_ok
+    ? (state.mode === "tracking" ? "추적 ID " + state.track_id : cameraState.dataset.readyLabel)
     : "카메라 프레임 대기 중";
   if (pending && pending.id === state.applied_request_id) {
     finishCommand("적용됐어요.");
