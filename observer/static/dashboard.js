@@ -55,7 +55,12 @@ async function request(path, body) {
   const options = body === undefined ? {} : {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
   };
-  const response = await fetch(path, options);
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch (error) {
+    throw new Error("파이의 대시보드 서버에 연결할 수 없어요. 앱이 실행 중인지 확인한 뒤 다시 시도해 주세요.", {cause: error});
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "요청을 처리하지 못했어요.");
   return data;

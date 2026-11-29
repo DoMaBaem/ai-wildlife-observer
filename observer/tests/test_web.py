@@ -49,6 +49,7 @@ class DashboardTest(unittest.TestCase):
                 self.assertNotIn(b'id="species"', page.data)
                 self.assertIn(b'id="target-species"', page.data)
                 self.assertIn(b'id="agent-conversation"', page.data)
+                self.assertIn("관심종 추가·제거, 자동 추적, 관측 기록 조회를 요청할 수 있어요.", page.get_data(as_text=True))
                 self.assertIn(b'src="/video"', client.get("/?view=detections").data)
                 self.assertFalse(observer.control.enabled)
                 with client.get("/video?view=detections", buffered=False) as annotated:
@@ -90,7 +91,10 @@ class DashboardTest(unittest.TestCase):
                 self.assertEqual(state["applied_request_id"], "smoke")
                 response = client.post("/api/agent", json={"message": "오늘 Domestic Cat이 몇 번 나왔어?"})
                 self.assertEqual(response.status_code, 200)
-                self.assertGreater(response.get_json()["calls"][0]["result"]["count"], 0)
+                call = response.get_json()["calls"][0]
+                self.assertEqual(call["name"], "get_daily_summary")
+                self.assertGreater(call["result"]["count"], 0)
+                self.assertIn("마지막 관측", response.get_json()["answer"])
                 row = client.get("/api/observations").get_json()["items"][0]
                 photo = client.get(row["image_url"])
                 self.assertEqual(photo.mimetype, "image/jpeg")
