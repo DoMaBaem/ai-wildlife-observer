@@ -23,7 +23,8 @@ class LiveQwenTest(unittest.TestCase):
         self.store = Store(Path(directory.name))
         self.tracking = []
         self.targets = []
-        observer = SimpleNamespace(store=self.store, agent_tracking=self.track, agent_set_target=self.targets.append)
+        observer = SimpleNamespace(store=self.store, agent_tracking=self.track, agent_set_target=self.targets.append,
+                                   agent_remove_interest_species=tuple)
         self.client = create_app(observer, llama_url="http://127.0.0.1:8081").test_client()
 
     def track(self, species, enabled):
@@ -91,6 +92,11 @@ class LiveQwenTest(unittest.TestCase):
         calls = self.ask("Domestic Cat과 Bobcat을 관심종에 추가해 줘", ["add_interest_species"])
         self.assertEqual(calls[0]["result"], {"species": [CAT, "Bobcat"]})
         self.assertEqual(self.targets, [(CAT, "Bobcat")])
+        self.assertEqual(self.tracking, [])
+
+    def test_removing_interest_species(self):
+        calls = self.ask("관심종에서 Chicken 지워줘", ["remove_interest_species"])
+        self.assertEqual(calls[0]["result"], {"species": ["Chicken"], "removed": ["Chicken"]})
         self.assertEqual(self.tracking, [])
 
 

@@ -56,6 +56,12 @@ class DashboardTest(unittest.TestCase):
                 self.assertFalse(state["auto_enabled"])
                 reopened = Store(observer.store.directory)
                 self.assertEqual(reopened.interest_species(), ("Domestic Cat", "Bobcat"))
+                removed = client.post("/api/agent", json={"message": "관심종에서 Bobcat 지워줘"})
+                self.assertEqual(removed.get_json()["calls"][0]["result"]["removed"], ["Bobcat"])
+                self.assertEqual(reopened.interest_species(), ("Domestic Cat",))
+                again = client.post("/api/agent", json={"message": "Bobcat을 관심종에서 빼 줘"})
+                self.assertEqual(again.get_json()["calls"][0]["result"]["removed"], [])
+                self.assertIn("등록된 관심종이 아니에요", again.get_json()["answer"])
                 body = {"request_id": "smoke", "action": "set_auto", "enabled": True}
                 state = client.post("/api/demo/command", json=body).get_json()
                 self.assertTrue(state["auto_enabled"])

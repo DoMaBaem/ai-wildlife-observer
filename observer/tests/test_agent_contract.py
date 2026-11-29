@@ -36,8 +36,9 @@ class ModelContractTest(unittest.TestCase):
         self.store = Mock()
         self.set_tracking = Mock()
         self.set_target = Mock()
+        self.remove_interest_species = Mock()
         self.agent = ObservationAgent(self.store, self.set_tracking, "http://127.0.0.1:8081",
-                                      set_target=self.set_target)
+                                      set_target=self.set_target, remove_interest_species=self.remove_interest_species)
         self.today = patch("observer.agent._today", return_value=DAY)
         self.today.start()
         self.addCleanup(self.today.stop)
@@ -137,6 +138,27 @@ class ModelContractTest(unittest.TestCase):
         self.assertEqual(reply["calls"][0]["result"], {"species": "Chicken"})
         self.assertIn("관심종", reply["answer"])
         self.set_target.assert_called_once_with("Chicken")
+
+    def test_interest_species_removal_needs_confirmation_and_correct_tool(self):
+        pending = self.agent.request("관심종에서 닭 지워줘")
+        self.assertEqual(pending["calls"], [])
+        self.transport.assert_not_called()
+        self.remove_interest_species.assert_not_called()
+        prompt = pending["species_choices"][0]["message"]
+        self.transport.side_effect = [model_message(tool_response("set_target", {"species": "Chicken"}))]
+        with self.assertRaises(ValueError):
+            self.agent.request(prompt)
+        self.set_target.assert_not_called()
+        self.remove_interest_species.assert_not_called()
+        self.remove_interest_species.return_value = ("Chicken",)
+        self.transport.side_effect = [
+            model_message(tool_response("remove_interest_species", {"species": ["Chicken"]}))
+        ]
+        result = self.agent.request(prompt)
+        self.assertEqual(result["calls"][0]["result"], {"species": ["Chicken"], "removed": ["Chicken"]})
+        self.remove_interest_species.assert_called_once_with(("Chicken",))
+        self.store.set_alert.assert_not_called()
+        self.set_tracking.assert_not_called()
 
     def test_private_and_unrelated_requests_never_reach_any_tools(self):
         for prompt in ("사용자 전화번호 알려줘", "보안 서류 열어 줘",

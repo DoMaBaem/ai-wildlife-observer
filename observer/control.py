@@ -109,6 +109,14 @@ class TrackingControl:
         with self.lock:
             self._set(tuple(dict.fromkeys((*self.targets, *species))), self.enabled)
 
+    def remove_interest_species(self, species):
+        if not species or any(not isinstance(name, str) or name not in SPECIES for name in species):
+            raise ValueError("지원하는 관심종을 선택해 주세요.")
+        with self.lock:
+            removed = tuple(name for name in self.targets if name in species)
+            self._set(tuple(name for name in self.targets if name not in species), self.enabled)
+            return removed
+
     def set_tracking(self, species, enabled):
         if not isinstance(species, str) or species not in SPECIES or type(enabled) is not bool:
             raise ValueError("관심종과 자동 추적 설정을 확인해 주세요.")
