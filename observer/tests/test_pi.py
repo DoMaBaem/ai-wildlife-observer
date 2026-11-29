@@ -2,12 +2,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from observer.calibrate import main as calibrate, save_axis
 from observer.control import TrackingConfig, TrackingControl
+from observer.domain import Detection
 from observer.pi_devices import EnvironmentSensors, PiDevices, htu_value
-from observer.pwm import Axis, PWMChannel, load_calibration
+from observer.pwm import Axis, PWMChannel, PanTilt, load_calibration
 
 
 class PiHardwareTest(unittest.TestCase):
@@ -66,6 +67,40 @@ class PiHardwareTest(unittest.TestCase):
             self.assertEqual((node / "enable").read_text(), "1")
             channel.close()
             self.assertEqual((node / "enable").read_text(), "0")
+
+    def test_pulse_calibration_keeps_one_sided_tilt_in_range_and_returns_home(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "calibration.json"
+            path.write_text(json.dumps({
+                "mode": "pulse",
+                "pan": {"negative_us": 2100, "home_us": 1725, "positive_us": 1350},
+                "tilt": {"negative_us": 2375, "home_us": 2375, "positive_us": 2100},
+            }))
+            axes, config = load_calibration(path)
+        pan, tilt = Mock(), Mock()
+        with patch("observer.pwm.PWMChannel", side_effect=[pan, tilt]):
+            servos = PanTilt(axes, None)
+        self.addCleanup(servos.close)
+        output = Mock(motion_ready=True)
+        output.move.side_effect = servos.move
+        control = TrackingControl(output, config, interest_species=("Domestic Cat",))
+        pan.pulse.assert_called_once_with(1725)
+        tilt.pulse.assert_called_once_with(2375)
+        control.command("move_camera", {"direction": "up"})
+        output.move.assert_not_called()
+        for _ in range(15):
+            control.command("move_camera", {"direction": "down"})
+        self.assertEqual(control.state()["tilt_us"], 2100)
+        self.assertIsNone(control.state()["tilt_deg"])
+        self.assertTrue(all(2100 <= call.args[0] <= 2375 for call in tilt.pulse.call_args_list))
+        control.command("toggle_auto", {})
+        control.frame(1.0, [Detection(1, "Domestic Cat", .9, (.4, .75, .6, .95))])
+        control.frame(5.0, [])
+        self.assertEqual(control.state()["mode"], "waiting")
+        self.assertEqual(control.state()["tilt_us"], 2375)
+        tilt.pulse.assert_called_with(2375)
+        control.command("toggle_auto", {})
+        self.assertEqual(output.set_led.call_args_list, [call(True), call(False), call(True)])
 
     def test_htu_crc_measurement_bits_and_missing_fields(self):
         def payload(word):

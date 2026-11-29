@@ -202,6 +202,8 @@ class Observer:
             thread.join()
 
     def _camera_loop(self):
+        use_pulses = self.control.config.pulse_directions is not None
+        pan_key, tilt_key = ("pan_us", "tilt_us") if use_pulses else ("pan_deg", "tilt_deg")
         while not self.stopping.is_set():
             try:
                 captured = self.devices.frame(self.control.state())
@@ -216,14 +218,16 @@ class Observer:
                     now = monotonic()
                     self.frame_times.append(now)
                     captured_at = getattr(self.devices, "captured_at", None)
-                    if captured_at is not None and (previous["pan_deg"], previous["tilt_deg"]) != (
-                        state["pan_deg"], state["tilt_deg"]
+                    if captured_at is not None and (previous[pan_key], previous[tilt_key]) != (
+                        state[pan_key], state[tilt_key]
                     ):
                         self.command_latencies.append((now - captured_at) * 1000)
                     if state != previous:
                         self.publish("state", state)
                 raw = jpeg_bytes(image)
-                events = self.store.record_frame(self.run_id, at, detections, raw, tracked)
+                if use_pulses and tracked is not None:
+                    tracked = tracked[0], state[pan_key], state[tilt_key]
+                events = self.store.record_frame(self.run_id, at, detections, raw, tracked, use_pulses=use_pulses)
                 with self.lock:
                     for event in events:
                         self.appearances.append(event)

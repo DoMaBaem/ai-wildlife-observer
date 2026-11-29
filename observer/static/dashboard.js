@@ -70,8 +70,13 @@ function renderState(state) {
   const badge = find("#mode");
   badge.dataset.mode = state.mode;
   badge.textContent = modes[state.mode] ?? state.mode;
-  find("#angles").textContent = state.motion_ready === false ? "서보 보정 필요" :
-    "팬 " + state.pan_deg + "° · 틸트 " + state.tilt_deg + "°";
+  let position = "서보 보정 필요";
+  if (state.motion_ready !== false) {
+    position = state.pan_us != null && state.tilt_us != null
+      ? `팬 ${state.pan_us} µs · 틸트 ${state.tilt_us} µs`
+      : `팬 ${state.pan_deg}° · 틸트 ${state.tilt_deg}°`;
+  }
+  find("#angles").textContent = position;
   const cameraState = find("#camera-state");
   cameraState.textContent = state.camera_ok
     ? (state.mode === "tracking" ? "추적 ID " + state.track_id : cameraState.dataset.readyLabel)

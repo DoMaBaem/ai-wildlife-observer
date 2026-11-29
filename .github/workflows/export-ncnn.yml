@@ -6,7 +6,7 @@ on:
     branches: [main]
     paths:
       - 'models/best.pt'
-      - 'scripts/export_ncnn.py'
+      - 'model_development/scripts/export_ncnn.py'
       - 'requirements-export.txt'
       - '.github/workflows/export-ncnn.yml'
 
@@ -31,7 +31,7 @@ jobs:
           python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r requirements-export.txt
       - name: Export and load-test the model
-        run: python scripts/export_ncnn.py models/best.pt --output-dir "$RUNNER_TEMP/best_ncnn_model"
+        run: python model_development/scripts/export_ncnn.py models/best.pt --output-dir "$RUNNER_TEMP/best_ncnn_model"
       - name: Commit verified model files
         run: |
           mkdir -p models/best_ncnn_model

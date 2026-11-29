@@ -26,6 +26,22 @@ class StoreTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name))
 
+    def test_existing_tracking_rows_survive_pulse_storage_migration(self):
+        day = (AT + timedelta(hours=9)).date()
+        self.store.record_frame("angle-run", AT, [cat(1)], b"", (1, 90, 80))
+        with self.store.connect() as db:
+            db.execute("ALTER TABLE auto_tracking_details DROP COLUMN pan_us")
+            db.execute("ALTER TABLE auto_tracking_details DROP COLUMN tilt_us")
+
+        self.store = Store(Path(self.directory.name))
+        later = AT + timedelta(seconds=1)
+        self.store.record_frame("pulse-run", later, [cat(2)], b"", (2, 1725, 2375), use_pulses=True)
+        newer, older = self.store.observations(day, CAT)
+        self.assertEqual((older["pan_deg"], older["tilt_deg"], older["pan_us"], older["tilt_us"]),
+                         (90, 80, None, None))
+        self.assertEqual((newer["pan_deg"], newer["tilt_deg"], newer["pan_us"], newer["tilt_us"]),
+                         (None, None, 1725, 2375))
+
     def test_rejected_event_keeps_photo_and_is_excluded_from_counts(self):
         self.store.record_frame("demo", AT, [cat(), cat(2)], FIXTURE.read_bytes(), None)
         day = (AT + timedelta(hours=9)).date()

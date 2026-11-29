@@ -5,13 +5,13 @@ on:
     paths:
       - 'observer/**'
       - 'deploy/pi/**'
-      - 'scripts/prepare_cat_demo.py'
+      - 'model_development/scripts/prepare_cat_demo.py'
       - '.github/workflows/observer-test.yml'
   pull_request:
     paths:
       - 'observer/**'
       - 'deploy/pi/**'
-      - 'scripts/prepare_cat_demo.py'
+      - 'model_development/scripts/prepare_cat_demo.py'
       - '.github/workflows/observer-test.yml'
 
 concurrency:
@@ -75,7 +75,7 @@ jobs:
           assert {d.track_id for d in first} & {d.track_id for d in second}, "Expected a persistent detection ID"
           PY
       - name: Verify the domestic-cat print fixture with NCNN and ByteTrack
-        run: python -m scripts.prepare_cat_demo --output observer-data/demo-photo
+        run: python -m model_development.scripts.prepare_cat_demo --output observer-data/demo-photo
       - uses: actions/upload-artifact@v4
         with:
           name: domestic-cat-print

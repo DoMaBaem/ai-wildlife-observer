@@ -31,7 +31,9 @@ CREATE TABLE IF NOT EXISTS auto_tracking_details (
     observation_events_id INTEGER NOT NULL UNIQUE REFERENCES observation_events ON DELETE CASCADE,
     first_tracked_at TEXT NOT NULL,
     pan_deg REAL,
-    tilt_deg REAL
+    tilt_deg REAL,
+    pan_us INTEGER,
+    tilt_us INTEGER
 );
 CREATE INDEX IF NOT EXISTS sensor_time ON sensor_readings (measured_at);
 CREATE INDEX IF NOT EXISTS observation_time ON observation_events (first_seen_at);
@@ -72,6 +74,12 @@ class Store:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode = WAL")
             db.executescript(SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(auto_tracking_details)")}
+            if "pan_us" not in columns:
+                db.execute("ALTER TABLE auto_tracking_details ADD COLUMN pan_us INTEGER")
+            if "tilt_us" not in columns:
+                db.execute("ALTER TABLE auto_tracking_details ADD COLUMN tilt_us INTEGER")
 
     @contextmanager
     def connect(self):
@@ -100,7 +108,7 @@ class Store:
         return [dict(row) for row in reversed(rows)]
 
     def record_frame(self, run_id: str, at: datetime, detections: list[Detection],
-                     jpeg: bytes, tracked: tuple[int, float, float] | None):
+                     jpeg: bytes, tracked: tuple[int, float, float] | None, *, use_pulses=False):
         seen = timestamp(at)
         new_events = []
         if not detections:
@@ -146,12 +154,16 @@ class Store:
                                 "image_url": f"/observations/images/{filename}" if filename else None,
                             })
                     if tracked is not None and tracked[0] == detection.track_id:
+                        pan, tilt = tracked[1:]
+                        positions = (None, None, pan, tilt) if use_pulses else (pan, tilt, None, None)
                         db.execute(
                             """INSERT INTO auto_tracking_details
-                               (observation_events_id, first_tracked_at, pan_deg, tilt_deg) VALUES (?, ?, ?, ?)
+                               (observation_events_id, first_tracked_at, pan_deg, tilt_deg, pan_us, tilt_us)
+                               VALUES (?, ?, ?, ?, ?, ?)
                                ON CONFLICT(observation_events_id) DO UPDATE
-                               SET pan_deg = excluded.pan_deg, tilt_deg = excluded.tilt_deg""",
-                            (event_id, seen, tracked[1], tracked[2]),
+                               SET pan_deg = excluded.pan_deg, tilt_deg = excluded.tilt_deg,
+                                   pan_us = excluded.pan_us, tilt_us = excluded.tilt_us""",
+                            (event_id, seen, *positions),
                         )
         except (OSError, sqlite3.Error):
             for path in written:
@@ -183,7 +195,7 @@ class Store:
         with self.connect() as db:
             rows = db.execute(
                 """SELECT e.*, s.temperature_c, s.humidity_pct, s.light_raw,
-                          a.first_tracked_at, a.pan_deg, a.tilt_deg
+                          a.first_tracked_at, a.pan_deg, a.tilt_deg, a.pan_us, a.tilt_us
                    FROM accepted_observations AS e
                    LEFT JOIN sensor_readings AS s USING (sensor_readings_id)
                    LEFT JOIN auto_tracking_details AS a USING (observation_events_id)

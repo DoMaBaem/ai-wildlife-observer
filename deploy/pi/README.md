@@ -50,6 +50,26 @@ mosquitto -c "$HOME/mos.conf"
 
 현재 부팅한 Pi 4에서 `/proc/device-tree/soc/spi@7e204000/cs-gpios`의 CS0 핀이 BCM8이고 MCP3202의 CS 선이 BCM12라면, `--pi --manual-light-cs`로 시작한다. 이 옵션은 SPI0의 자동 CS를 끄고 한 번 전송하는 동안 GPIO12를 LOW로 유지한다. CS0를 BCM12에 매핑한 부트 설정에서는 기존 `--pi` 명령을 사용한다. 카메라·센서 단계에는 보정 파일을 지정하지 않는다.
 
+### 실측 보정 파일로 시연
+
+[실측 보정 파일](calibration.measured.json)은 이번 시연에서 사용한 장착 상태의 값이다. 시작하면 팬(GPIO13)은 1725 µs, 틸트(GPIO18)는 2375 µs의 기준 자세로 이동한다. 기구·케이블 여유를 확인한 상태에서 시작한다. 장착 위치와 기구가 바뀌면 해당 장치에서 범위를 다시 측정한다.
+
+```bash
+cd ~/final/ai-wildlife-observer
+source "$HOME/.venv/bin/activate"
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 YOLO_AUTOINSTALL=false \
+python -u -m observer --pi --manual-light-cs --rotate-180 \
+  --calibration deploy/pi/calibration.measured.json --data-dir observer-data/demo-final
+```
+
+노트북에서 `http://<파이-IP>:8080/`을 열고, 관측 기록은 `observer-data/demo-final/observations.sqlite3`에서 확인한다. 이미 실행 중인 Qwen은 `127.0.0.1:8081`에서 연결된다. 이 파이에서 내려받은 실행용 바이너리로 Qwen을 다시 띄울 때는 저장소 루트에서 다음을 실행한다.
+
+```bash
+QWEN_BIN="$PWD/observer-data/qwen/bin/llama-b12774"
+PATH="$QWEN_BIN:$PATH" LD_LIBRARY_PATH="$QWEN_BIN${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+QWEN_CONTEXT=2048 QWEN_THREADS=2 bash deploy/pi/run-qwen.sh
+```
+
 ### 새 시연 폴더와 실제 증거
 
 아래 명령은 저장소 루트에서 실행한다. `RUN`은 모든 터미널에서 같은 절대 경로로 지정한다. 한 날짜의 첫 출현 전후 비교가 끝날 때까지 같은 데이터 폴더를 유지한다.
@@ -82,7 +102,9 @@ echo "$RUN"
 
 보정 파일로 앱을 시작하면 두 축은 측정한 복귀 위치로 먼저 이동하고 자동 추적은 OFF로 시작한다. 관측 에이전트에 “Domestic Cat과 Bobcat을 관심종에 추가해 줘”라고 요청한 뒤 웹 또는 본체 버튼으로 자동 추적을 켠다. 목록에서 빼려면 “관심종에서 Bobcat 지워줘”라고 요청한다. 각도는 정면·수평을 0°로 하는 명령 위치이며 물리적인 각도 센서 측정값은 별도로 기록한다.
 
-동봉한 대시보드 시안 사진은 실제 NCNN 추론에서 `Bobcat`(밥캣)으로 검출됐다. 집고양이 추적 시연용 사진은 저장소 루트에서 `.venv/bin/python -m scripts.prepare_cat_demo`로 준비하거나 성공한 GitHub Actions 실행의 `domestic-cat-print` 아티팩트에서 받는다. 출처·이용 조건과 함께 제공되는 `ena24-*.jpg`를 인쇄한 뒤 대시보드에서 집고양이를 선택한다.
+펄스 폭만 실측한 장치는 보정 JSON의 최상위에 `"mode": "pulse"`를 지정한다. 각 축의 세 필드 `negative_us`, `home_us`, `positive_us`에 왼쪽·위쪽 한계, 복귀 위치, 오른쪽·아래쪽 한계를 넣는다. 복귀 위치는 한쪽 한계와 같아도 된다. 그 방향의 명령은 한계에서 멈춘다. 대시보드에 명령 펄스 폭(µs)을 표시하고 관측 기록에도 저장한다. 기본 수동 이동과 영상 보정 한 단계는 최대 25 µs이고, 현장 상태를 보면서 조정한다.
+
+동봉한 대시보드 시안 사진은 실제 NCNN 추론에서 `Bobcat`(밥캣)으로 검출됐다. 집고양이 추적 시연용 사진은 저장소 루트에서 `.venv/bin/python -m model_development.scripts.prepare_cat_demo`로 준비하거나 성공한 GitHub Actions 실행의 `domestic-cat-print` 아티팩트에서 받는다. 출처·이용 조건과 함께 제공되는 `ena24-*.jpg`를 인쇄하고, 대시보드의 관측 에이전트에 `Domestic Cat`을 관심종으로 등록한다.
 
 ## 5. Qwen과 동시 실행 시험
 

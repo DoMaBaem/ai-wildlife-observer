@@ -22,6 +22,8 @@ class TrackingConfig:
     tilt_dead_zone: float | None = None
     pan_max_step: float | None = None
     tilt_max_step: float | None = None
+    search_step: float = 1.0
+    pulse_directions: tuple[int, int] | None = None
 
     def correction(self, offset, axis):
         gain = getattr(self, f"{axis}_gain")
@@ -61,14 +63,20 @@ class TrackingControl:
     def state(self, applied_request_id=None):
         with self.lock:
             ready = getattr(self.output, "motion_ready", True)
-            return {
+            state = {
                 "auto_enabled": self.enabled, "target_species": self.targets[0] if self.targets else None,
                 "interest_species": list(self.targets), "tracked_species": self.tracked_species,
-                "mode": self.mode, "pan_deg": round(self.pan, 1) if ready else None,
-                "tilt_deg": round(self.tilt, 1) if ready else None, "motion_ready": ready,
+                "mode": self.mode, "pan_deg": None, "tilt_deg": None, "motion_ready": ready,
                 "applied_request_id": applied_request_id, "track_id": self.track_id,
                 "camera_ok": self.camera_ok,
             }
+            if self.config.pulse_directions is not None:
+                pan_direction, tilt_direction = self.config.pulse_directions
+                state["pan_us"] = round(self.pan * pan_direction) if ready else None
+                state["tilt_us"] = round(self.tilt * tilt_direction) if ready else None
+            elif ready:
+                state.update(pan_deg=round(self.pan, 1), tilt_deg=round(self.tilt, 1))
+            return state
 
     def _forget_target(self):
         self.track_id = self.last_seen = self.last_center = None
@@ -216,7 +224,8 @@ class TrackingControl:
         if self.last_center is not None:
             dx, dy = x - self.last_center[0], y - self.last_center[1]
             if abs(dx) + abs(dy) > 0.002:
-                self.search_step = (_clamp(dx * 20, (-1, 1)), _clamp(dy * 20, (-1, 1)))
+                step = self.config.search_step
+                self.search_step = (_clamp(dx * 20, (-1, 1)) * step, _clamp(dy * 20, (-1, 1)) * step)
         self.last_center = (x, y)
         self.last_box = detection.box
         self.track_id, self.last_seen, self.mode = detection.track_id, now, "tracking"

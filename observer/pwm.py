@@ -13,6 +13,14 @@ CHANNEL = {"pan": 1, "tilt": 0}  # GPIO13 = PWM1, GPIO18 = PWM0.
 PERIOD_NS = 20_000_000
 
 
+def validate_pulses(negative, home, positive):
+    if not all(type(value) is int and 0 < value * 1000 < PERIOD_NS
+               for value in (negative, home, positive)):
+        raise ValueError("Fill in the three measured pulse widths in microseconds.")
+    if negative == positive or not min(negative, positive) <= home <= max(negative, positive):
+        raise ValueError("The home pulse must be within two distinct endpoint pulses.")
+
+
 @dataclass(frozen=True)
 class Axis:
     negative_deg: float
@@ -27,11 +35,17 @@ class Axis:
             raise ValueError("Both angular limits must be finite numbers.")
         if not self.negative_deg < 0 < self.positive_deg:
             raise ValueError("Use measured limits in degrees relative to home (0 degrees).")
-        pulses = (self.negative_us, self.home_us, self.positive_us)
-        if not all(type(x) is int and 0 < x * 1000 < PERIOD_NS for x in pulses):
-            raise ValueError("Fill in the three measured pulse widths in microseconds.")
-        if not min(pulses[0], pulses[2]) < pulses[1] < max(pulses[0], pulses[2]):
+        validate_pulses(self.negative_us, self.home_us, self.positive_us)
+        if self.home_us in (self.negative_us, self.positive_us):
             raise ValueError("The home pulse must be between the two endpoint pulses.")
+
+    @property
+    def center(self):
+        return 0.0
+
+    @property
+    def bounds(self):
+        return self.negative_deg, self.positive_deg
 
     def pulse(self, angle):
         angle = max(self.negative_deg, min(angle, self.positive_deg))
@@ -40,20 +54,56 @@ class Axis:
         return round(self.home_us + angle / degrees * (pulse - self.home_us))
 
 
+@dataclass(frozen=True)
+class PulseAxis:
+    negative_us: int
+    home_us: int
+    positive_us: int
+
+    def __post_init__(self):
+        validate_pulses(self.negative_us, self.home_us, self.positive_us)
+
+    @property
+    def direction(self):
+        # Controller coordinates increase to the right or down even if PWM decreases.
+        return 1 if self.positive_us > self.negative_us else -1
+
+    @property
+    def center(self):
+        return self.direction * self.home_us
+
+    @property
+    def bounds(self):
+        return self.direction * self.negative_us, self.direction * self.positive_us
+
+    def pulse(self, position):
+        low, high = self.bounds
+        return round(self.direction * max(low, min(position, high)))
+
+
 def load_calibration(path):
     values = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(values, dict) or values.get("mode", "degrees") not in ("degrees", "pulse"):
+        raise ValueError("Use a calibration object with mode 'degrees' or 'pulse'.")
+    use_pulses = values.get("mode") == "pulse"
     try:
-        axes = {name: Axis(**values[name]) for name in CHANNEL}
+        axis_type = PulseAxis if use_pulses else Axis
+        axes = {name: axis_type(**values[name]) for name in CHANNEL}
+        pan, tilt = axes["pan"], axes["tilt"]
+        tuning = {"gain": 100.0, "max_step": 25.0, "manual_step": 25.0, "search_step": 6.0} if use_pulses else {}
         settings = values.get("tracking", {})
+        if not isinstance(settings, dict):
+            raise TypeError("tracking must be an object")
+        tuning.update(settings)
         config = TrackingConfig(
-            pan_center=0.0, tilt_center=0.0,
-            pan_bounds=(axes["pan"].negative_deg, axes["pan"].positive_deg),
-            tilt_bounds=(axes["tilt"].negative_deg, axes["tilt"].positive_deg),
-            **settings,
+            pan_center=pan.center, tilt_center=tilt.center,
+            pan_bounds=pan.bounds, tilt_bounds=tilt.bounds,
+            pulse_directions=(pan.direction, tilt.direction) if use_pulses else None,
+            **tuning,
         )
     except (KeyError, TypeError) as error:
         raise ValueError("Invalid calibration file. Use deploy/pi/calibration.example.json.") from error
-    shared = (config.gain, config.max_step, config.manual_step,
+    shared = (config.gain, config.max_step, config.manual_step, config.search_step,
               config.lost_seconds, config.search_seconds, config.dead_zone)
     overrides = (config.pan_gain, config.tilt_gain, config.pan_max_step, config.tilt_max_step,
                  config.pan_dead_zone, config.tilt_dead_zone)
@@ -137,12 +187,12 @@ class PanTilt:
                 output = PWMChannel(chip, index)
                 opening.callback(output.close)
                 self.outputs[name] = output
-            self.move(0, 0)
+            self.move(axes["pan"].center, axes["tilt"].center)
             self.resources = opening.pop_all()
 
     def move(self, pan, tilt):
-        for name, angle in (("pan", pan), ("tilt", tilt)):
-            self.outputs[name].pulse(self.axes[name].pulse(angle))
+        for name, position in (("pan", pan), ("tilt", tilt)):
+            self.outputs[name].pulse(self.axes[name].pulse(position))
 
     def close(self):
         self.resources.close()
