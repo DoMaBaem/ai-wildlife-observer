@@ -6,13 +6,13 @@
   <title>생태 관측 시스템</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='observer.css') }}">
-  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
+  <script defer src="{{ url_for('static', filename='vendor/chart.umd.js') if pi else 'https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.js' }}"></script>
   {% if mqtt_ws_port %}
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.1.0/paho-mqtt.min.js"></script>
+  <script defer src="{{ url_for('static', filename='vendor/paho-mqtt.min.js') if pi else 'https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.1.0/paho-mqtt.min.js' }}"></script>
   {% endif %}
   <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
 </head>
-<body data-mqtt-port="{{ mqtt_ws_port or '' }}">
+<body data-mqtt-port="{{ mqtt_ws_port or '' }}" data-device="{{ '라즈베리파이' if pi else '개발 모드' }}">
 <header class="masthead">
   <div class="wrap">
     <a class="brand" href="#live"><span class="brand-mark" aria-hidden="true"><span></span></span>생태 관측 시스템</a>
@@ -21,7 +21,7 @@
       <a href="#environment">환경 센서</a>
       <a href="#records">관측 기록</a>
     </nav>
-    <span class="preview-status" id="connection" role="status">개발 모드 · 연결 중</span>
+    <span class="preview-status" id="connection" role="status">연결 중</span>
   </div>
 </header>
 <main class="wrap" id="live">

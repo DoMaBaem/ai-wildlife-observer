@@ -1,0 +1,24 @@
+{
+  "pan": {
+    "negative_deg": null,
+    "positive_deg": null,
+    "negative_us": null,
+    "home_us": null,
+    "positive_us": null
+  },
+  "tilt": {
+    "negative_deg": null,
+    "positive_deg": null,
+    "negative_us": null,
+    "home_us": null,
+    "positive_us": null
+  },
+  "tracking": {
+    "dead_zone": 0.06,
+    "gain": 12,
+    "max_step": 4,
+    "manual_step": 6,
+    "lost_seconds": 1.2,
+    "search_seconds": 2.0
+  }
+}

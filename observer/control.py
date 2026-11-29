@@ -41,9 +41,11 @@ class TrackingControl:
 
     def state(self, applied_request_id=None):
         with self.lock:
+            ready = getattr(self.output, "motion_ready", True)
             return {
                 "auto_enabled": self.enabled, "target_species": self.target,
-                "mode": self.mode, "pan_deg": round(self.pan, 1), "tilt_deg": round(self.tilt, 1),
+                "mode": self.mode, "pan_deg": round(self.pan, 1) if ready else None,
+                "tilt_deg": round(self.tilt, 1) if ready else None, "motion_ready": ready,
                 "applied_request_id": applied_request_id, "track_id": self.track_id,
                 "camera_ok": self.camera_ok,
             }
@@ -60,6 +62,8 @@ class TrackingControl:
             self.pan, self.tilt = pan, tilt
 
     def _set(self, target, enabled):
+        if enabled and not getattr(self.output, "motion_ready", True):
+            raise ValueError("서보를 사용하려면 측정한 보정 파일을 지정해 주세요.")
         if target != self.target or enabled != self.enabled:
             self.output.set_led(not enabled)
             self.target, self.enabled = target, enabled
@@ -87,6 +91,8 @@ class TrackingControl:
             elif action == "toggle_auto":
                 self._set(self.target, not self.enabled)
             elif action == "move_camera":
+                if not getattr(self.output, "motion_ready", True):
+                    raise ValueError("서보를 사용하려면 측정한 보정 파일을 지정해 주세요.")
                 direction = payload.get("direction")
                 offsets = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
                 if not isinstance(direction, str) or direction not in offsets:
@@ -99,6 +105,8 @@ class TrackingControl:
 
     def frame(self, now: float, detections: list[Detection] | None):
         with self.lock:
+            if self.enabled and not getattr(self.output, "motion_ready", True):
+                self._set(self.target, False)
             self.camera_ok = detections is not None
             if not self.camera_ok:
                 if self.mode != "camera_error" and self.track_id is not None:

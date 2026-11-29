@@ -1,10 +1,11 @@
 from flask import Flask, Response, jsonify, render_template, request, send_from_directory
+from time import monotonic
 
 from .agent import AgentUnavailable, ObservationAgent, parse_day
 from .domain import KST, SPECIES, utc_now
 
 
-def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모의 입력"):
+def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모의 입력", pi=False):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024
     agent = ObservationAgent(observer.store, observer.agent_tracking, llama_url)
@@ -20,7 +21,12 @@ def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모
     @app.get("/")
     def dashboard():
         return render_template("dashboard.html", species=SPECIES, mqtt_ws_port=mqtt_ws_port,
-                               camera_label=camera_label, agent_provider="Qwen" if llama_url else "모의 에이전트")
+                               camera_label=camera_label, pi=pi,
+                               agent_provider="Qwen" if llama_url else "모의 에이전트")
+
+    @app.get("/api/performance")
+    def performance():
+        return observer.performance()
 
     @app.get("/video")
     def video():
@@ -57,7 +63,10 @@ def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모
         payload = request.get_json()
         if not isinstance(payload, dict):
             raise ValueError("요청은 JSON 객체여야 해요.")
-        return agent.request(payload.get("message"))
+        started = monotonic()
+        result = agent.request(payload.get("message"))
+        result["elapsed_ms"] = round((monotonic() - started) * 1000)
+        return result
 
     if mqtt_ws_port is None:
         @app.post("/api/demo/command")

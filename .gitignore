@@ -4,3 +4,4 @@ __pycache__/
 runs/
 datasets/
 observer-data/
+observer/static/vendor/

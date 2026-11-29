@@ -101,6 +101,8 @@ class Observer:
         self.threads = []
         self.commands = OrderedDict()
         self.appearances = deque(maxlen=100)
+        self.frame_times = deque(maxlen=30)
+        self.command_latencies = deque(maxlen=30)
         self.publish = lambda topic, payload: None
         self.lock = RLock()
 
@@ -134,6 +136,38 @@ class Observer:
             self.control.set_tracking(species, enabled)
             self.publish("state", self.control.state())
 
+    def button_pressed(self):
+        with self.lock:
+            if self.stopping.is_set():
+                return
+            try:
+                self.control.command("toggle_auto", {})
+            except ValueError as error:
+                LOG.info("Button: %s", error)
+            self.publish("state", self.control.state())
+
+    def performance(self):
+        with self.lock:
+            times = list(self.frame_times)
+            latencies = list(self.command_latencies)
+        fps = None
+        if len(times) >= 2 and times[-1] > times[0] and monotonic() - times[-1] < 5:
+            fps = round((len(times) - 1) / (times[-1] - times[0]), 2)
+        memory = {}
+        meminfo = Path("/proc/meminfo")
+        if meminfo.is_file():
+            for line in meminfo.read_text().splitlines():
+                key, value = line.split(":", 1)
+                if key in {"MemAvailable", "SwapTotal", "SwapFree"}:
+                    memory[key] = int(value.split()[0])
+        return {
+            "tracking_fps": fps,
+            "capture_to_servo_ms": round(sum(latencies) / len(latencies), 2) if latencies else None,
+            "servo_command_samples": len(latencies),
+            "available_ram_kib": memory.get("MemAvailable"),
+            "swap_used_kib": memory["SwapTotal"] - memory["SwapFree"] if "SwapFree" in memory else None,
+        }
+
     def start(self):
         for name, fn in (("camera", self._camera_loop), ("sensors", self._sensor_loop)):
             worker = Thread(target=fn, name=name, daemon=True)
@@ -158,6 +192,13 @@ class Observer:
                     previous = self.control.state()
                     tracked = self.control.frame(monotonic(), detections)
                     state = self.control.state()
+                    now = monotonic()
+                    self.frame_times.append(now)
+                    captured_at = getattr(self.devices, "captured_at", None)
+                    if captured_at is not None and (previous["pan_deg"], previous["tilt_deg"]) != (
+                        state["pan_deg"], state["tilt_deg"]
+                    ):
+                        self.command_latencies.append((now - captured_at) * 1000)
                     if state != previous:
                         self.publish("state", state)
                 raw = jpeg_bytes(image)
@@ -172,6 +213,8 @@ class Observer:
             except Exception:
                 with self.lock:
                     if self.control.state()["mode"] != "camera_error":
+                        self.frame_times.clear()
+                        self.command_latencies.clear()
                         LOG.exception("Camera loop failed")
                         self.control.frame(monotonic(), None)
                         self.publish("state", self.control.state())

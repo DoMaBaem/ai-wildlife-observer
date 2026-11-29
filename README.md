@@ -1,6 +1,16 @@
 # AI 기반 생태 관측 시스템
 
-한성대학교 **모바일&스마트시스템** 미니프로젝트다. Raspberry Pi 4(2 GB)에서 동물의 출현을 기록하고 관심종을 추적하는 시스템을 목표로 한다. 이 저장소에는 로컬에서 실행하는 관측 앱, 동물 검출 모델 학습 노트북, 최종 가중치, 평가 결과와 NCNN 변환 코드가 들어 있다.
+한성대학교 **모바일&스마트시스템** 미니프로젝트다. Raspberry Pi 4(2 GB)에서 동물의 출현을 기록하고 관심종을 추적한다. 관측 앱, 동물 검출 모델 학습 노트북, 최종 가중치와 평가 결과를 포함한다.
+
+## Raspberry Pi에서 실행
+
+```bash
+git clone --branch feature/observer-local-app https://github.com/DoMaBaem/ai-wildlife-observer.git
+cd ai-wildlife-observer
+bash deploy/pi/setup.sh
+```
+
+카메라·I²C·SPI와 Mosquitto 리스너를 설정한 다음 `.venv/bin/python -m observer --pi`로 시작한다. 실제 OV5647 영상, HTU21D·MCP3202 측정값과 관측 기록을 노트북에서 확인한다. 보정값을 저장하면 GPIO13·18 팬·틸트와 본체 버튼 자동 추적을 사용할 수 있다. [파이 설정, 서보 보정, Qwen 실행 안내](deploy/pi/README.md)
 
 ## 로컬에서 관측 앱 실행
 
@@ -39,7 +49,7 @@ llama.cpp의 로컬 서버를 chat template 사용 설정으로 실행한 뒤 `-
 | MQTT 제어와 상태 | `wildlife/cmd`, `wildlife/state` · QoS 1, 상태만 Retain |
 | MQTT 센서와 출현 | `wildlife/telemetry` · QoS 0, `wildlife/appearance` · QoS 1 |
 
-라즈베리파이 통합 단계에서는 Picamera2, HTU21D, MCP3202, 버튼·LED, 실제 서보 출력을 연결한다. 서보 이동 한계와 복귀점은 장착 상태에서 보정하고, YOLO와 Qwen이 동시에 실행될 때의 메모리와 추적 지연을 실측한다.
+파이에서 YOLO와 Qwen을 함께 구동할 때의 메모리, 영상 처리 FPS와 서보 명령 지연은 `GET /api/performance`로 확인한다.
 
 ### 테스트
 

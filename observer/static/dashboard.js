@@ -48,8 +48,10 @@ async function request(path, body) {
 }
 
 function updateControls() {
-  for (const element of [species, toggle, ...all("[data-direction]")]) {
-    element.disabled = !connected || !lastState || Boolean(pending);
+  const busy = !connected || !lastState || Boolean(pending);
+  species.disabled = busy;
+  for (const element of [toggle, ...all("[data-direction]")]) {
+    element.disabled = busy || lastState.motion_ready === false;
   }
 }
 
@@ -62,7 +64,8 @@ function renderState(state) {
   const badge = find("#mode");
   badge.dataset.mode = state.mode;
   badge.textContent = modes[state.mode] ?? state.mode;
-  find("#angles").textContent = "팬 " + state.pan_deg + "° · 틸트 " + state.tilt_deg + "°";
+  find("#angles").textContent = state.motion_ready === false ? "서보 보정 필요" :
+    "팬 " + state.pan_deg + "° · 틸트 " + state.tilt_deg + "°";
   find("#camera-state").textContent = state.camera_ok
     ? (state.mode === "tracking" ? "추적 ID " + state.track_id : "영상 수신 중")
     : "카메라 프레임 대기 중";
@@ -112,9 +115,8 @@ function showAppearance(event) {
 
 function connection(status) {
   connected = status;
-  find("#connection").textContent = wsPort
-    ? (connected ? "개발 모드 · MQTT 연결" : "개발 모드 · MQTT 끊김")
-    : (connected ? "개발 모드 · 로컬 연결" : "개발 모드 · 로컬 연결 끊김");
+  const transport = wsPort ? "MQTT" : "로컬";
+  find("#connection").textContent = document.body.dataset.device + " · " + transport + (connected ? " 연결" : " 끊김");
   updateControls();
 }
 
