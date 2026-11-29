@@ -1,6 +1,6 @@
 .environment, .records { margin-top: clamp(24px, 3.3vw, 44px); scroll-margin-top: 12px; }
 .section-head h2 { font-size: clamp(1.3rem, 2vw, 1.65rem); }
-.chart-caption, .small-status { font-size: .84rem; color: var(--muted); margin-block: 5px 9px; }
+.small-status { font-size: .84rem; color: var(--muted); margin-block: 5px 9px; }
 .small-status:empty { display: none; }
 .range-group, .record-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .range-group { gap: 2px; padding: 3px; border-radius: 9px; border: 1px solid var(--line); background: #e8eee7; }

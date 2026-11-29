@@ -21,16 +21,12 @@ const modes = {
 const sensorCards = all("[data-sensor]");
 const seriesKeys = sensorCards.map((card) => card.dataset.sensor);
 const live = new LiveSensorHistory(seriesKeys);
-const chartCaption = document.createElement("p");
-chartCaption.className = "chart-caption";
-find("#sensor-feedback").before(chartCaption);
 const periodLabels = {
   live: "최근 측정 20회 · 지수이동평균(EMA)",
   day: "최근 30일 · 일평균과 최저–최고 범위",
   week: "최근 12주 · 주평균과 최저–최고 범위",
   month: "최근 12개월 · 월평균과 최저–최고 범위"
 };
-chartCaption.textContent = "숫자는 최신 측정값 · " + periodLabels.live;
 for (const card of sensorCards) {
   const value = card.querySelector("[data-value]");
   value.setAttribute("aria-busy", "true");
@@ -90,17 +86,10 @@ function renderState(state) {
   const badge = find("#mode");
   badge.dataset.mode = state.mode;
   badge.textContent = modes[state.mode] ?? state.mode;
-  let position = "서보 보정 필요";
-  if (state.motion_ready !== false) {
-    position = state.pan_us != null && state.tilt_us != null
-      ? `팬 ${state.pan_us} µs · 틸트 ${state.tilt_us} µs`
-      : `팬 ${state.pan_deg}° · 틸트 ${state.tilt_deg}°`;
-  }
-  find("#angles").textContent = position;
   const cameraState = find("#camera-state");
-  cameraState.textContent = state.camera_ok
-    ? (state.mode === "tracking" ? "추적 ID " + state.track_id : cameraState.dataset.readyLabel)
-    : "카메라 프레임 대기 중";
+  cameraState.textContent = !state.camera_ok ? "카메라 프레임 대기 중"
+    : state.mode === "tracking" ? "추적 ID " + state.track_id : "";
+  cameraState.closest(".camera-footer").hidden = !cameraState.textContent;
   if (pending && pending.id === state.applied_request_id) {
     finishCommand("적용됐어요.");
   }
@@ -301,7 +290,6 @@ function renderCharts(items) {
 
 async function changePeriod(selection) {
   period = selection;
-  chartCaption.textContent = "숫자는 최신 측정값 · " + periodLabels[selection];
   const current = ++historyRequest;
   for (const button of all("[data-period]")) {
     button.setAttribute("aria-pressed", String(button.dataset.period === period));

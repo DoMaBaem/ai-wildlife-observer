@@ -60,7 +60,7 @@ h2 { font-size: 1.15rem; line-height: 1.35; letter-spacing: -.04em; }
 .frame { background: #17231d; }
 .frame img { display: block; width: 100%; height: auto; aspect-ratio: auto 4 / 3; }
 .camera-footer { flex-wrap: wrap; color: #d3e1d6; font-size: .78rem; font-variant-numeric: tabular-nums; }
-.camera-footer .mono { color: #b6c9bb; }
+.camera-footer[hidden] { display: none; }
 
 .console { min-width: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); }
 .controls, .agent { padding: clamp(14px, 1.45vw, 22px); }
