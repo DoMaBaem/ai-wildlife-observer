@@ -43,7 +43,9 @@
     <aside class="console">
       <section class="controls" aria-labelledby="control-title">
         <h2 id="control-title">추적 제어</h2>
-        <div class="control-line"><span>관심종</span><span id="target-species" role="status">등록 없음</span></div>
+        <div class="control-line interest-species">
+          <span>관심종</span><ul id="target-species" aria-label="등록된 관심종"><li>등록 없음</li></ul>
+        </div>
         <div class="control-line"><span>자동 추적</span><button class="toggle" id="toggle" type="button" aria-label="자동 추적" aria-pressed="false" disabled>꺼짐</button></div>
         <p class="manual-label">카메라 방향</p>
         <div class="direction">
@@ -57,13 +59,13 @@
       </section>
       <section class="agent" aria-labelledby="agent-title">
         <header><span class="agent-mark" aria-hidden="true"></span><h2 id="agent-title">관측 에이전트</h2><span class="provider">{{ agent_provider }}</span></header>
-        <div class="conversation">
-          <p class="prompt-sample" id="prompt" hidden></p>
-          <p class="reply" id="answer" role="status">관심종 등록, 자동 추적, 관측 기록 조회, 출현 알림을 요청할 수 있어요.</p>
+        <div class="conversation" id="agent-conversation" aria-label="관측 에이전트 대화" tabindex="0">
+          <p class="reply">관심종 등록, 자동 추적, 관측 기록 조회, 출현 알림을 요청할 수 있어요.</p>
           <div id="species-choices" class="species-choices"></div>
         </div>
+        <div class="agent-announcement" id="agent-announcement" role="status"></div>
         <form id="agent-form">
-          <input name="message" aria-label="자연어 요청" placeholder="Domestic Cat을 관심종으로 등록해 줘" maxlength="500" required>
+          <input name="message" aria-label="자연어 요청" placeholder="Domestic Cat과 Bobcat을 관심종에 추가해 줘" maxlength="500" required>
           <button class="send" type="submit">보내기</button>
         </form>
       </section>

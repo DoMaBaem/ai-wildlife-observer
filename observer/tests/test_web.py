@@ -28,6 +28,7 @@ class DashboardTest(unittest.TestCase):
                 self.assertEqual(page.data.decode().count('<option value="Domestic Cat">집고양이 (Domestic Cat)</option>'), 1)
                 self.assertNotIn(b'id="species"', page.data)
                 self.assertIn(b'id="target-species"', page.data)
+                self.assertIn(b'id="agent-conversation"', page.data)
                 self.assertIn(b'src="/video?view=detections"', client.get("/?view=detections").data)
                 self.assertFalse(observer.control.enabled)
                 with client.get("/video?view=detections", buffered=False) as annotated:
@@ -48,6 +49,13 @@ class DashboardTest(unittest.TestCase):
                 state = client.get("/api/demo/state").get_json()["state"]
                 self.assertEqual(state["target_species"], "Domestic Cat")
                 self.assertFalse(state["auto_enabled"])
+                more = client.post("/api/agent", json={"message": "Domestic Cat과 Bobcat을 관심종에 추가해 줘"})
+                self.assertEqual(more.get_json()["calls"][0]["result"], {"species": ["Domestic Cat", "Bobcat"]})
+                state = client.get("/api/demo/state").get_json()["state"]
+                self.assertEqual(state["interest_species"], ["Domestic Cat", "Bobcat"])
+                self.assertFalse(state["auto_enabled"])
+                reopened = Store(observer.store.directory)
+                self.assertEqual(reopened.interest_species(), ("Domestic Cat", "Bobcat"))
                 body = {"request_id": "smoke", "action": "set_auto", "enabled": True}
                 state = client.post("/api/demo/command", json=body).get_json()
                 self.assertTrue(state["auto_enabled"])

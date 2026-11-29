@@ -87,6 +87,12 @@ class LiveQwenTest(unittest.TestCase):
         self.assertEqual(self.targets, [CAT])
         self.assertEqual(self.tracking, [])
 
+    def test_registering_multiple_interest_species(self):
+        calls = self.ask("Domestic Cat과 Bobcat을 관심종에 추가해 줘", ["add_interest_species"])
+        self.assertEqual(calls[0]["result"], {"species": [CAT, "Bobcat"]})
+        self.assertEqual(self.targets, [(CAT, "Bobcat")])
+        self.assertEqual(self.tracking, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

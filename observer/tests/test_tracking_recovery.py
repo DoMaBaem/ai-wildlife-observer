@@ -34,6 +34,19 @@ class TrackingRecoveryTest(unittest.TestCase):
         self.assertEqual(self.control.mode, "tracking")
         self.assertNotEqual(self.control.pan, self.control.config.pan_center)
 
+    def test_other_interest_species_waits_until_current_track_ends(self):
+        cat = animal(2, confidence=0.8)
+        bobcat = animal(3, confidence=0.99, species="Bobcat")
+        self.assertEqual(self.control.frame(0, [cat])[0], 2)
+        self.control.add_interest_species(("Bobcat", "Domestic Cat"))
+        self.assertEqual(self.control.state()["interest_species"], ["Domestic Cat", "Bobcat"])
+        self.assertEqual(self.control.frame(0.2, [bobcat, cat])[0], 2)
+        self.assertIsNone(self.control.frame(1.4, [bobcat]))
+        self.assertEqual(self.control.mode, "searching")
+        self.assertIsNone(self.control.frame(3.3, [bobcat]))
+        self.assertEqual(self.control.frame(3.4, [bobcat])[0], 3)
+        self.assertEqual(self.control.state()["tracked_species"], "Bobcat")
+
     def test_known_competitor_ambiguous_and_wrong_size_candidates_do_not_take_over(self):
         self.control.frame(0, [animal(2, confidence=0.99), animal(3)])
         self.control.frame(0.2, [animal(2)])

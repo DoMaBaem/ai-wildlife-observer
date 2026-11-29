@@ -54,8 +54,17 @@ function updateControls() {
 
 function renderState(state) {
   if (!state) return;
+  const targets = state.interest_species ?? (state.target_species ? [state.target_species] : []);
+  if (!lastState || JSON.stringify(targets) !== JSON.stringify(lastState.interest_species ??
+      (lastState.target_species ? [lastState.target_species] : []))) {
+    const items = (targets.length ? targets : ["등록 없음"]).map((name) => {
+      const item = document.createElement("li");
+      item.textContent = speciesLabels.get(name) || name;
+      return item;
+    });
+    find("#target-species").replaceChildren(...items);
+  }
   lastState = state;
-  find("#target-species").textContent = speciesLabels.get(state.target_species) || state.target_species || "등록 없음";
   toggle.textContent = state.auto_enabled ? "켜짐" : "꺼짐";
   toggle.setAttribute("aria-pressed", String(state.auto_enabled));
   const badge = find("#mode");
@@ -313,24 +322,60 @@ for (const button of all("[data-direction]")) {
 for (const button of all("[data-period]")) {
   button.addEventListener("click", () => changePeriod(button.dataset.period));
 }
+
+function followAgentConversation(conversation, update) {
+  const atBottom = conversation.scrollHeight - conversation.clientHeight - conversation.scrollTop < 24;
+  update();
+  if (atBottom) conversation.scrollTop = conversation.scrollHeight;
+}
+
+function revealAgentReply(reply, text, conversation) {
+  const characters = Array.from(text);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || characters.length < 2) {
+    followAgentConversation(conversation, () => { reply.textContent = text; });
+    return Promise.resolve();
+  }
+  const duration = Math.min(1600, characters.length * 28);
+  const started = performance.now();
+  return new Promise((resolve) => {
+    const reveal = (now) => {
+      const shown = Math.min(characters.length, 1 + Math.floor((now - started) * characters.length / duration));
+      followAgentConversation(conversation, () => { reply.textContent = characters.slice(0, shown).join(""); });
+      if (shown === characters.length) resolve();
+      else requestAnimationFrame(reveal);
+    };
+    requestAnimationFrame(reveal);
+  });
+}
+
 find("#agent-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const input = form.elements.message;
   const button = form.querySelector("button");
+  if (button.disabled) return;
+  const conversation = find("#agent-conversation");
+  const announcement = find("#agent-announcement");
   const choices = find("#species-choices");
-  const answer = find("#answer");
   const message = input.value.trim();
-  find("#prompt").textContent = message;
-  find("#prompt").hidden = false;
-  choices.replaceChildren();
+  if (!message) return;
+  const prompt = document.createElement("p");
+  prompt.className = "prompt-sample";
+  prompt.textContent = message;
+  const answer = document.createElement("p");
+  answer.className = "reply";
   answer.textContent = "요청 처리 중…";
+  choices.replaceChildren();
+  conversation.append(prompt, answer, choices);
+  conversation.scrollTop = conversation.scrollHeight;
+  announcement.textContent = answer.textContent;
+  input.value = "";
   button.disabled = true;
   try {
     const result = await request("/api/agent", {message});
-    answer.textContent = result.answer;
-    input.value = "";
-    for (const choice of result.species_choices ?? []) {
+    await revealAgentReply(answer, result.answer, conversation);
+    announcement.textContent = result.answer;
+    const options = (result.species_choices ?? []).map((choice) => {
       const option = document.createElement("button");
       option.type = "button";
       option.textContent = choice.label;
@@ -338,11 +383,13 @@ find("#agent-form").addEventListener("submit", async (event) => {
         input.value = choice.message;
         form.requestSubmit();
       });
-      choices.append(option);
-    }
-    choices.firstElementChild?.focus();
+      return option;
+    });
+    followAgentConversation(conversation, () => choices.replaceChildren(...options));
   } catch (error) {
-    answer.textContent = error.message;
+    followAgentConversation(conversation, () => { answer.textContent = error.message; });
+    announcement.textContent = error.message;
+    if (!input.value) input.value = message;
   } finally {
     button.disabled = false;
   }

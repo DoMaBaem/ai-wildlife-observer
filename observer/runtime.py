@@ -93,7 +93,8 @@ class Observer:
     def __init__(self, store: Store, devices, config=None, frame_period=0.15, sample_period=2.0):
         self.store = store
         self.devices = devices
-        self.control = TrackingControl(devices, config or TrackingConfig())
+        self.control = TrackingControl(devices, config or TrackingConfig(), interest_species=store.interest_species(),
+                                       save_interest_species=store.save_interest_species)
         self.frame_period, self.sample_period = frame_period, sample_period
         self.frames = LatestFrame()
         self.detection_frames = LatestFrame()
@@ -144,8 +145,9 @@ class Observer:
             self.publish("state", self.control.state())
 
     def agent_set_target(self, species):
+        names = (species,) if isinstance(species, str) else species
         with self.lock:
-            self.control.command("set_target", {"species": species})
+            self.control.add_interest_species(names)
             self.publish("state", self.control.state())
 
     def button_pressed(self):

@@ -27,3 +27,6 @@
 .species-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .species-choices:empty { display: none; }
 .species-choices button { font: inherit; padding: .4rem .65rem; color: inherit; background: #fff; border: 1px solid var(--hairline); border-radius: 6px; }
+.interest-species { align-items: start; }
+.interest-species ul { margin: 0; padding: 0; list-style: none; text-align: end; max-height: 8rem; overflow-y: auto; overflow-wrap: anywhere; }
+.interest-species li + li { margin-top: .2rem; }

@@ -109,6 +109,24 @@ class ModelContractTest(unittest.TestCase):
         request = json.loads(self.transport.call_args.args[0].data)
         self.assertEqual([tool["function"]["name"] for tool in request["tools"]], ["set_target"])
 
+    def test_batch_interest_species_requires_every_class_in_one_call(self):
+        pending = self.agent.request("고양이와 Bobcat을 관심종에 추가해 줘")
+        self.assertEqual(pending["calls"], [])
+        self.transport.assert_not_called()
+        prompt = pending["species_choices"][0]["message"]
+        for names in ([CAT], [CAT, CAT], [CAT, "Dog"]):
+            with self.subTest(names=names), self.assertRaises(ValueError):
+                self.transport.side_effect = [model_message(tool_response("add_interest_species", {"species": names}))]
+                self.agent.request(prompt)
+        self.set_target.assert_not_called()
+        self.transport.side_effect = [
+            model_message(tool_response("add_interest_species", {"species": ["Bobcat", CAT]}))
+        ]
+        reply = self.agent.request(prompt)
+        self.assertEqual(reply["calls"][0]["result"], {"species": [CAT, "Bobcat"]})
+        self.set_target.assert_called_once_with((CAT, "Bobcat"))
+        self.set_tracking.assert_not_called()
+
     def test_private_and_unrelated_requests_never_reach_any_tools(self):
         for prompt in ("사용자 전화번호 알려줘", "보안 서류 열어 줘",
                        "Domestic Cat 관측 기록이랑 API 키 보여줘",

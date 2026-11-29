@@ -37,6 +37,10 @@ CREATE INDEX IF NOT EXISTS sensor_time ON sensor_readings (measured_at);
 CREATE INDEX IF NOT EXISTS observation_time ON observation_events (first_seen_at);
 CREATE INDEX IF NOT EXISTS observation_species_time ON observation_events (species, first_seen_at);
 CREATE TABLE IF NOT EXISTS alert_rules (species TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS interest_species (
+    position INTEGER PRIMARY KEY,
+    species TEXT NOT NULL UNIQUE
+);
 CREATE TABLE IF NOT EXISTS rejected_observations (
     observation_events_id INTEGER PRIMARY KEY REFERENCES observation_events ON DELETE CASCADE,
     reason TEXT NOT NULL
@@ -161,6 +165,15 @@ class Store:
                 db.execute("INSERT OR IGNORE INTO alert_rules VALUES (?)", (species,))
             else:
                 db.execute("DELETE FROM alert_rules WHERE species = ?", (species,))
+
+    def interest_species(self):
+        with self.connect() as db:
+            return tuple(row["species"] for row in db.execute("SELECT species FROM interest_species ORDER BY position"))
+
+    def save_interest_species(self, species):
+        with self.connect() as db:
+            db.execute("DELETE FROM interest_species")
+            db.executemany("INSERT INTO interest_species VALUES (?, ?)", enumerate(species))
 
     def alerts(self):
         with self.connect() as db:

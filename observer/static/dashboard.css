@@ -78,7 +78,8 @@
   .agent header { display: flex; align-items: center; gap: 8px; }
   .agent-mark { border: 1px solid #e4c0af; border-radius: 4px; width: 20px; height: 20px; display: grid; place-items: center; color: var(--accent); }
   .agent-mark::before { content: "✦"; font-size: 12px; }
-  .conversation { display: grid; align-content: start; justify-items: start; gap: 8px; padding-top: 6px; overflow-wrap: anywhere; }
+  .conversation { display: grid; align-content: start; justify-items: start; gap: 8px; height: clamp(285px, 42dvh, 440px); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; padding: 6px 8px 8px 0; overflow-wrap: anywhere; }
+  .agent-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .prompt-sample { justify-self: end; max-width: 92%; padding: 7px 10px; border-radius: 9px 9px 2px 9px; background: var(--soft-accent); color: #703622; font-size: 12px; }
   .reply { max-width: 92%; padding: 9px 10px; background: #f2f0eb; border-radius: 2px 9px 9px 9px; color: var(--ink); font-size: 13px; }
   .agent form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }
