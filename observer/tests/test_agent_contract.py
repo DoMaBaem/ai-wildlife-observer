@@ -210,8 +210,7 @@ class ModelContractTest(unittest.TestCase):
         self.assertEqual(first["messages"][0]["role"], "system")
         self.assertIn("조건부", first["messages"][0]["content"])
         self.assertEqual(first["messages"][1]["role"], "user")
-        self.assertEqual({t["function"]["name"] for t in first["tools"]},
-                         {"get_daily_summary", "set_tracking", "set_alert"})
+        self.assertEqual([t["function"]["name"] for t in first["tools"]], ["get_daily_summary"])
         self.assertEqual(second["messages"][-1]["role"], "tool")
         self.assertEqual(second["messages"][-1]["tool_call_id"], "tool-1")
         self.assertEqual(json.loads(second["messages"][-1]["content"])["count"], 2)
@@ -233,6 +232,27 @@ class ModelContractTest(unittest.TestCase):
         self.agent.request("Domestic Cat 알림을 꺼 줘")
         self.set_tracking.assert_called_once_with(CAT, True)
         self.assertEqual([c.args for c in self.store.set_alert.call_args_list], [(CAT, True), (CAT, False)])
+        tool_sets = [[t["function"]["name"] for t in json.loads(call.args[0].data)["tools"]]
+                     for call in self.transport.call_args_list]
+        self.assertEqual(tool_sets, [["get_daily_summary"], ["set_tracking"], ["set_alert"], ["set_alert"]])
+
+    def test_mixed_request_does_not_force_a_write(self):
+        self.transport.side_effect = [model_message(enable("set_tracking"))]
+        with self.assertRaises(ValueError):
+            self.agent.request("Domestic Cat 추적과 출현 알림이 어떻게 돼?")
+        payload = json.loads(self.transport.call_args.args[0].data)
+        self.assertEqual({t["function"]["name"] for t in payload["tools"]},
+                         {"get_daily_summary", "set_tracking", "set_alert"})
+        self.assertEqual(payload["tool_choice"], "auto")
+        self.set_tracking.assert_not_called()
+        self.store.set_alert.assert_not_called()
+
+    def test_direct_alert_does_not_execute_unoffered_read(self):
+        self.transport.side_effect = [model_message(summary())]
+        with self.assertRaises(ValueError):
+            self.agent.request("Domestic Cat 출현 알림을 꺼 줘")
+        self.store.daily_summary.assert_not_called()
+        self.store.set_alert.assert_not_called()
 
     def test_wrong_or_unvalidated_model_calls_cannot_change_state(self):
         cases = [

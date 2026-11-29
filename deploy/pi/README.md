@@ -67,7 +67,7 @@ python -u -m observer --pi --manual-light-cs --rotate-180 \
 ```bash
 QWEN_BIN="$PWD/observer-data/qwen/bin/llama-b12774"
 PATH="$QWEN_BIN:$PATH" LD_LIBRARY_PATH="$QWEN_BIN${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-QWEN_CONTEXT=2048 QWEN_THREADS=2 bash deploy/pi/run-qwen.sh
+QWEN_CONTEXT=1024 QWEN_THREADS=2 bash deploy/pi/run-qwen.sh
 ```
 
 ### 새 시연 폴더와 실제 증거
@@ -83,7 +83,7 @@ echo "$RUN"
 ```
 
 1. 노트북에서 파이의 LAN 주소와 8080번 포트로 접속한다. 사진을 카메라 밖에 두고 실시간 영상, EMA, 일·주·월 및 날짜·종 필터를 확인한다. 터미널 B에서 `.venv/bin/python deploy/pi/check_runtime.py --before-qwen > "$RUN/checks/baseline.json"`을 실행하고 성공을 확인한다.
-2. 터미널 C에서 `QWEN_CONTEXT=2048 QWEN_THREADS=2 bash deploy/pi/run-qwen.sh`를 실행한다. 8081의 `/health`가 준비되면 터미널 B에서 `.venv/bin/python deploy/pi/check_runtime.py > "$RUN/checks/runtime.json"`으로 로드 후·요청 중 성능을 기록한다.
+2. 터미널 C에서 위 Qwen 실행 명령으로 컨텍스트 1024와 CPU 2스레드를 사용한다. 8081의 `/health`가 준비되면 터미널 B에서 `.venv/bin/python deploy/pi/check_runtime.py > "$RUN/checks/runtime.json"`으로 로드 후·요청 중 성능을 기록한다.
 3. 노트북 녹화를 시작한다. 첫 고양이 전 `.venv/bin/python deploy/pi/check_alert.py before --data-dir "$RUN/data" | tee "$RUN/checks/before.json"`으로 실제 조건부 요청과 SQLite의 0건·알림 OFF를 함께 보인다.
 4. 앱을 Ctrl+C로 종료한다. 장착 상태에서 팬·틸트를 한 축씩 보정한다. 아래 보정 명령에 각각 `--step-us 5 --output "$RUN/calibration.json"`을 추가할 수 있다. 시작값은 이미 시험한 자세를 확인해 선택한다. min/max는 명령을 제한하는 경계이며 실측 한계는 직접 표시한다. 눈금 또는 각도계로 각도를 읽고 양쪽 한계에서 각각 `r`로 실제 원점 복귀를 확인한다.
 5. 두 축이 원점으로 움직인다는 것을 관찰자에게 먼저 알리고 준비 응답을 받는다. 같은 실행 명령과 같은 데이터 폴더에 `--calibration "$RUN/calibration.json"`을 추가해 재시작한다. 자동 추적은 OFF로 시작한다.
@@ -116,7 +116,9 @@ bash deploy/pi/run-qwen.sh
 
 종별 요청에 YOLO 클래스명을 입력한다. “고양이”처럼 클래스가 확정되지 않으면 대시보드에서 표시된 후보 중 하나를 선택해 원래 요청을 다시 보낸다. 동물 관측과 관계없는 질문, 개인정보·기밀 자료·시스템 지시 요청은 앱에서 거절한다.
 
-앱은 사용자의 자연어 요청, 관측 도구 설명과 시스템 프롬프트를 로컬 Qwen API에 전달한다. Qwen이 도구와 인자를 제안하면 Python이 요청 의도와 인자를 확인한 뒤 실행한다. 대시보드에서 “오늘 Domestic Cat이 몇 번 나왔어?”와 “Domestic Cat 추적을 켜 줘”를 시험한다. 재실행 시 `QWEN_CONTEXT=1024 bash deploy/pi/run-qwen.sh`처럼 컨텍스트를 조절할 수 있다.
+2GB 파이의 시연 기본값은 컨텍스트 1024토큰, CPU 2스레드, 배치 128, 마이크로배치 64다. llama.cpp의 추가 프롬프트 캐시는 끄고 컨텍스트 체크포인트는 2개로 제한한다. 2048토큰 조건을 다시 측정할 때는 실행 명령의 `QWEN_CONTEXT`를 2048로 바꾼다.
+
+앱은 사용자의 자연어 요청, 한국어 시스템 프롬프트와 함수 스키마를 로컬 Qwen API에 전달한다. 명확한 단일 요청에는 해당 스키마 하나를 보낸다. Qwen이 도구와 인자를 제안하면 Python이 요청 의도와 인자를 확인한 뒤 실행한다. 대시보드에서 “오늘 Domestic Cat이 몇 번 나왔어?”와 “Domestic Cat 추적을 켜 줘”를 시험한다.
 
 `GET /api/performance`로 Qwen 실행 전, 로드 후 대기 중, 응답 생성 중의 가용 RAM·스왑·영상 처리 FPS를 비교한다. `capture_to_servo_ms`는 프레임을 Python이 받은 시점부터 그 프레임에 따른 PWM 명령 쓰기가 끝날 때까지의 최근 평균이다. 모터가 실제로 회전을 마치는 시간은 별도 실측 대상이다. 물리적 이동 명령 표본이 없으면 지연은 null이다.
 

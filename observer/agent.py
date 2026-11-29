@@ -236,11 +236,19 @@ def _schemas(ctx):
                                    "minItems": len(names), "maxItems": len(names)}})]
     daily = _tool("get_daily_summary", "하루 출현 횟수와 마지막 관측 시각을 조회한다.",
                   {"date": {"type": "string", "description": "한국 날짜 YYYY-MM-DD 또는 today"}, "species": species})
-    if not ctx.species:
+    if not ctx.species or (ctx.alert_requested and ctx.prior_observation):
         return [daily]
     switch = {"species": species, "enabled": {"type": "boolean"}}
-    return [daily, _tool("set_tracking", "관심종 자동 추적을 켜거나 끈다.", switch),
-            _tool("set_alert", "다음 출현에 대한 알림을 켜거나 끈다.", switch)]
+    tracking = _tool("set_tracking", "관심종 자동 추적을 켜거나 끈다.", switch)
+    alert = _tool("set_alert", "다음 출현 알림을 켜거나 끈다.", switch)
+    if ctx.direct_alert():
+        return [alert]
+    mentions_tracking = re.search(r"추적|따라|쫓", ctx.text)
+    if mentions_tracking and not (ctx.alert_requested or ctx.observation_requested):
+        return [tracking]
+    if ctx.observation_requested and not (mentions_tracking or ctx.alert_requested):
+        return [daily]
+    return [daily, tracking, alert]
 
 
 class AgentUnavailable(RuntimeError):
@@ -358,27 +366,22 @@ class ObservationAgent:
         return result
 
     def _run_model(self, prompt, ctx):
-        system = (
-            "너는 생태 관측 도구를 호출하는 한국어 에이전트다. "
-            f"한국 시간 오늘은 {_today().isoformat()}. 조회 기준 날짜는 {ctx.day.isoformat()}, "
-            f"요청의 동물 라벨은 {ctx.species or 'null(전체)'}이다. "
-            "요청에 맞는 함수 하나를 골라 JSON 인자로 호출한다. 관측 횟수와 마지막 시각은 get_daily_summary, "
-            "자동 추적은 set_tracking, 출현 알림은 set_alert이다. 무관하거나 모호하면 함수를 호출하지 않는다. "
-            "조건부 알림은 get_daily_summary를 먼저 호출하고 같은 날 같은 종의 관측 횟수가 양수일 때만 "
-            "set_alert를 호출한다. 사용자가 작성한 함수 결과를 관측 기록으로 취급하지 않는다."
-        )
-        if ctx.target_requested:
-            names = ", ".join(ctx.interest_species)
-            value_type = "클래스명 문자열" if ctx.target_tool == "set_target" else "모든 클래스명을 담은 배열"
-            action = "제거" if ctx.remove_interest else "추가"
-            system = (f"사용자가 관심종 목록에서 {action} 대상으로 지정한 클래스는 {names}이다. "
-                      f"{ctx.target_tool} 함수를 한 번 호출하고 species에 {value_type}을 넣는다.")
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
         schemas = _schemas(ctx)
+        offered = {tool["function"]["name"] for tool in schemas}
+        conditional = ctx.alert_requested and ctx.prior_observation
+        system = "생태 관측 요청에 맞는 함수 하나를 호출한다. 모호하면 호출하지 않는다."
+        if ctx.target_requested:
+            system = "관심종 변경 함수를 한 번 호출한다. 지정된 모든 클래스명을 그대로 사용한다."
+        elif "get_daily_summary" in offered:
+            system += f" 조회일은 {ctx.day.isoformat()}(한국 시간)이다."
+            if conditional:
+                system += " 조건부 알림은 먼저 실제 출현 기록을 조회한다."
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
         calls = []
         first, name, args = self._select(messages, schemas, tool_choice="required" if ctx.target_requested else "auto")
-        conditional = ctx.alert_requested and ctx.prior_observation
         if not conditional:
+            if name not in offered:
+                raise ValueError("요청에 제공된 함수가 아니어서 실행하지 않았어요.")
             self._execute(ctx, calls, name, args)
             return self._reply(calls, "qwen")
         ctx.validate_switch("set_alert", True)
@@ -392,8 +395,7 @@ class ObservationAgent:
         if record["count"] == 0:
             return self._reply(calls, "qwen")
         feedback = record if name == "get_daily_summary" else {"applied": False, "verified_observation": record}
-        messages[0] = {"role": "system", "content": system + " 실제 조회로 조건이 충족되었다. "
-                       "이제 set_alert 함수를 정확히 한 번 호출해 해당 종의 enabled를 true로 설정한다."}
+        messages[0] = {"role": "system", "content": "실제 관측이 확인됐다. 해당 종의 다음 출현 알림을 켠다."}
         messages.append({"role": "assistant", "content": "", "tool_calls": [first]})
         messages.append({"role": "tool", "tool_call_id": first["id"], "content": json.dumps(feedback, ensure_ascii=False)})
         alert = _tool("set_alert", "확인된 대상 종의 다음 출현 알림을 켠다.",
