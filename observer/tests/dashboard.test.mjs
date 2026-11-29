@@ -10,24 +10,25 @@ function range(start, end) {
   return Array.from({length: end - start + 1}, (_, i) => sample(start + i));
 }
 
-test("reconnect restores the latest 20 timestamps and preserves the EMA before the gap", () => {
-  const expected = new LiveSensorHistory(["temperature", "humidity"]);
-  for (const row of range(1, 41)) expected.merge([row]);
-  const actual = new LiveSensorHistory(["temperature", "humidity"]);
-  actual.merge(range(1, 20));
-  actual.merge([sample(40), sample(41)]);
-  actual.merge(range(21, 40).reverse());
+test("reconnect restores the latest 40 timestamps and preserves the EMA before the gap", () => {
+  const expected = new LiveSensorHistory(["temperature", "humidity"], 40);
+  for (const row of range(1, 81)) expected.merge([row]);
+  const actual = new LiveSensorHistory(["temperature", "humidity"], 40);
+  actual.merge(range(1, 41));
+  actual.merge([sample(80), sample(81)]);
+  actual.merge(range(42, 81).reverse());
   assert.deepEqual(actual.rows, expected.rows);
-  assert.deepEqual(actual.rows.map((row) => row.sampled_at), range(22, 41).map((row) => row.sampled_at));
-  assert.equal(actual.merge(range(1, 20)), false);
-  assert.equal(actual.merge([sample(41)]), false);
+  assert.deepEqual(actual.rows.map((row) => row.sampled_at), range(42, 81).map((row) => row.sampled_at));
+  assert.equal(actual.merge(range(1, 41)), false);
+  assert.equal(actual.merge([sample(81)]), false);
 });
 
 test("late readings recompute subsequent EMA values and missing readings keep a gap", () => {
   const history = new LiveSensorHistory(["temperature"], 3);
+  const temperatures = () => history.rows.map((row) => row.smoothed.temperature?.toFixed(3) ?? null);
   history.merge([sample(1, 20), sample(4, 24)]);
   history.merge([sample(3, null), sample(2, 24)]);
-  assert.deepEqual(history.rows.map((row) => row.smoothed.temperature), [21, null, 21.75]);
+  assert.deepEqual(temperatures(), ["20.600", null, "21.110"]);
   history.merge([sample(5, 24)]);
-  assert.deepEqual(history.rows.map((row) => row.smoothed.temperature), [null, 21.75, 22.3125]);
+  assert.deepEqual(temperatures(), [null, "21.110", "21.544"]);
 });

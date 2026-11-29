@@ -98,6 +98,13 @@ class LiveQwenTest(unittest.TestCase):
         self.assertEqual(self.store.interest_species(), ("Chicken", CAT))
         self.assertEqual(self.store.alerts(), [])
 
+        observer.agent_tracking(CAT, True)
+        removed = self.ask("집고양이 추적 멈춰줘 제거좀", ["stop_tracking_and_remove_interest"])[0]
+        self.assertEqual(removed["result"], {"species": CAT, "removed": True})
+        self.assertFalse(observer.snapshot()["state"]["auto_enabled"])
+        self.assertTrue(devices.led)
+        self.assertEqual(self.store.interest_species(), ("Chicken",))
+
     def test_registering_interest_species_calls_only_set_target(self):
         calls = self.ask("Domestic Cat을 관심종으로 등록해 줘", ["set_target"])
         self.assertEqual(calls[0]["result"], {"species": CAT})

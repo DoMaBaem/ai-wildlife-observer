@@ -3,6 +3,7 @@ from time import monotonic
 
 from .agent import AgentUnavailable, ObservationAgent, parse_day
 from .domain import KST, SPECIES, species_label, utc_now
+from .store import LIVE_SENSOR_WINDOW
 
 
 def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모의 입력", pi=False):
@@ -24,6 +25,7 @@ def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모
     def dashboard():
         labels = {name: species_label(name) for name in SPECIES}
         return render_template("dashboard.html", species=labels, mqtt_ws_port=mqtt_ws_port,
+                               live_sensor_window=LIVE_SENSOR_WINDOW,
                                camera_label=camera_label, pi=pi,
                                agent_provider="Qwen" if llama_url else "모의 에이전트")
 

@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -9,13 +10,26 @@ except ModuleNotFoundError as error:
         raise
     create_app = None
 
-from observer.domain import Detection
+from observer.domain import Detection, utc_now
 from observer.runtime import DemoDevices, Observer, jpeg_bytes
-from observer.store import Store
+from observer.store import LIVE_SENSOR_WINDOW, Store
 
 
 @unittest.skipIf(create_app is None, "Install observer/requirements.txt to test the Flask app")
 class DashboardTest(unittest.TestCase):
+    def test_live_history_and_dashboard_agree_on_latest_40_samples(self):
+        with TemporaryDirectory() as folder:
+            fixture = Path(__file__).resolve().parents[1] / "static" / "demo-scene.jpg"
+            store = Store(Path(folder))
+            start = utc_now()
+            for elapsed in range(45):
+                store.add_sample(start + timedelta(seconds=elapsed * 2), elapsed, 60, 1000)
+            observer = Observer(store, DemoDevices(fixture))
+            with create_app(observer).test_client() as client:
+                self.assertIn(f'data-live-sensor-window="{LIVE_SENSOR_WINDOW}"'.encode(), client.get("/").data)
+                items = client.get("/api/sensors/history?period=live").get_json()["items"]
+                self.assertEqual([item["temperature_c"] for item in items], list(range(5, 45)))
+
     def test_dashboard_http_simulation(self):
         with TemporaryDirectory() as folder:
             fixture = Path(__file__).resolve().parents[1] / "static" / "demo-scene.jpg"

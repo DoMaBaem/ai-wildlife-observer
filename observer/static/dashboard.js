@@ -20,9 +20,9 @@ const modes = {
 };
 const sensorCards = all("[data-sensor]");
 const seriesKeys = sensorCards.map((card) => card.dataset.sensor);
-const live = new LiveSensorHistory(seriesKeys);
+const live = new LiveSensorHistory(seriesKeys, Number(document.body.dataset.liveSensorWindow) || 20);
 const periodLabels = {
-  live: "최근 측정 20회 · 지수이동평균(EMA)",
+  live: `최근 측정 ${live.limit}회 · 지수이동평균(EMA)`,
   day: "최근 30일 · 일평균과 최저–최고 범위",
   week: "최근 12주 · 주평균과 최저–최고 범위",
   month: "최근 12개월 · 월평균과 최저–최고 범위"

@@ -82,7 +82,7 @@ echo "$RUN"
 .venv/bin/python -u -m observer --pi --manual-light-cs --rotate-180 --data-dir "$RUN/data" 2>&1 | tee -a "$RUN/checks/app.log"
 ```
 
-1. 노트북에서 파이의 LAN 주소와 8080번 포트로 접속한다. 사진을 카메라 밖에 두고 실시간 영상, EMA, 일·주·월 및 날짜·종 필터를 확인한다. 터미널 B에서 `.venv/bin/python deploy/pi/check_runtime.py --before-qwen > "$RUN/checks/baseline.json"`을 실행하고 성공을 확인한다.
+1. 노트북에서 파이의 LAN 주소와 8080번 포트로 접속한다. 사진을 카메라 밖에 두고 실시간 영상, EMA, 일·주·월 및 날짜·종 필터를 확인한다. 실시간 센서 그래프는 최근 40개 측정값을 표시하며, EMA는 새 측정값에 0.15, 직전 EMA에 0.85의 가중치를 적용한다. 터미널 B에서 `.venv/bin/python deploy/pi/check_runtime.py --before-qwen > "$RUN/checks/baseline.json"`을 실행하고 성공을 확인한다.
 2. 터미널 C에서 위 Qwen 실행 명령으로 컨텍스트 1024와 CPU 2스레드를 사용한다. 8081의 `/health`가 준비되면 터미널 B에서 `.venv/bin/python deploy/pi/check_runtime.py > "$RUN/checks/runtime.json"`으로 로드 후·요청 중 성능을 기록한다.
 3. 노트북 녹화를 시작한다. 첫 고양이 전 `.venv/bin/python deploy/pi/check_alert.py before --data-dir "$RUN/data" | tee "$RUN/checks/before.json"`으로 실제 조건부 요청과 SQLite의 0건·알림 OFF를 함께 보인다.
 4. 앱을 Ctrl+C로 종료한다. 장착 상태에서 팬·틸트를 한 축씩 보정한다. 아래 보정 명령에 각각 `--step-us 5 --output "$RUN/calibration.json"`을 추가할 수 있다. 시작값은 이미 시험한 자세를 확인해 선택한다. min/max는 명령을 제한하는 경계이며 실측 한계는 직접 표시한다. 눈금 또는 각도계로 각도를 읽고 양쪽 한계에서 각각 `r`로 실제 원점 복귀를 확인한다.
@@ -100,7 +100,7 @@ echo "$RUN"
 
 `+`와 `-`는 기본 10 µs씩 움직인다. 간섭 전에 정한 왼쪽·위쪽 한계를 `n`, 정면·수평을 `h`, 오른쪽·아래쪽 한계를 `p`로 표시한다. `s`를 누르고 중앙에서 각 한계까지 측정한 각도를 입력한다. 두 번째 축을 저장하면 같은 파일에 두 축이 모두 들어간다. 이미 측정한 값이 있으면 `calibration.example.json`에 두 축 값을 채워 사용해도 된다. `--pwm-chip /sys/class/pwm/pwmchipN`으로 컨트롤러 자동 탐색을 재지정할 수 있다.
 
-보정 파일로 앱을 시작하면 두 축은 측정한 복귀 위치로 먼저 이동하고 자동 추적은 OFF로 시작한다. “Domestic Cat을 추적해 줘”라고 요청하면 에이전트가 집고양이를 기존 관심종 목록에 추가하고 자동 추적을 켠다. “Domestic Cat 자동 추적을 꺼 줘”라고 하면 자동 추적을 끄고 관심종 목록을 유지한다. 관심종만 여러 개 추가하려면 “Domestic Cat과 Bobcat을 관심종에 추가해 줘”, 목록에서 빼려면 “관심종에서 Bobcat 지워줘”라고 요청한다. 각도는 정면·수평을 0°로 하는 명령 위치이며 물리적인 각도 센서 측정값은 별도로 기록한다.
+보정 파일로 앱을 시작하면 두 축은 측정한 복귀 위치로 먼저 이동하고 자동 추적은 OFF로 시작한다. “Domestic Cat을 추적해 줘”라고 요청하면 에이전트가 집고양이를 기존 관심종 목록에 추가하고 자동 추적을 켠다. “집고양이 추적 멈춰 줘”라고 하면 자동 추적을 끄고 관심종 목록을 유지한다. “집고양이 추적 멈춰줘 제거좀”은 Qwen 함수 호출 한 번으로 자동 추적을 끄고 집고양이를 관심종에서 뺀다. 관심종만 여러 개 추가하려면 “Domestic Cat과 Bobcat을 관심종에 추가해 줘”, 목록에서 빼려면 “관심종에서 Bobcat 지워줘”라고 요청한다. 각도는 정면·수평을 0°로 하는 명령 위치이며 물리적인 각도 센서 측정값은 별도로 기록한다.
 
 펄스 폭만 실측한 장치는 보정 JSON의 최상위에 `"mode": "pulse"`를 지정한다. 각 축의 세 필드 `negative_us`, `home_us`, `positive_us`에 왼쪽·위쪽 한계, 복귀 위치, 오른쪽·아래쪽 한계를 넣는다. 복귀 위치는 한쪽 한계와 같아도 된다. 그 방향의 명령은 한계에서 멈춘다. 대시보드에 명령 펄스 폭(µs)을 표시하고 관측 기록에도 저장한다. 기본 수동 이동과 영상 보정 한 단계는 최대 25 µs이고, 현장 상태를 보면서 조정한다.
 

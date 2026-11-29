@@ -79,6 +79,12 @@ class RequestContext:
         return None
 
     @property
+    def stops_and_removes_interest(self):
+        return (self.species is not None
+                and (not self.question or _TRACKING_QUESTION_REQUEST.search(self.text) is not None)
+                and _STOP_AND_REMOVE_INTEREST.fullmatch(self.text) is not None)
+
+    @property
     def prior_observation(self):
         # Only a positive, same-species observation is a supported write prerequisite.
         return bool(re.search(
@@ -122,6 +128,7 @@ class RequestContext:
 
 _EXACT_LABELS = {name.casefold(): name for name in SPECIES}
 _EXACT_LABELS.update({species_label(name).casefold(): name for name in SPECIES})
+_EXACT_LABELS.update({SPECIES[name]: name for name in ("Domestic Cat", "Bobcat")})
 _KOREAN_CANDIDATES = {label.casefold(): (name,) for name, label in SPECIES.items()}
 _KOREAN_CANDIDATES.update({
     "고양이": ("Domestic Cat", "Bobcat"),
@@ -146,7 +153,7 @@ _TARGET_WISH = r"고싶(?:어(?:요)?|은데(?:요)?|습니다|다)"
 _TARGET_ENDING = rf"(?:(?:해)?{_TARGET_POLITE}|하{_TARGET_WISH})"
 _TRACKING_TERMS = re.compile(r"추적|따라|쫓")
 _TRACKING_REQUEST_HELP = "‘Domestic Cat을 추적해 줘’ 또는 ‘Domestic Cat 자동 추적을 꺼 줘’처럼 입력해 주세요."
-_TRACKING_QUESTION_REQUEST = re.compile(rf"{_POLITE_REQUEST}$")
+_TRACKING_QUESTION_REQUEST = re.compile(rf"(?:{_POLITE_REQUEST}|좀)$")
 _TRACKING_SUBJECT = r"(?:이제|앞으로|지금부터|지금)?(?:카메라로)?동물(?:의|을|를|은|는|도)?(?:카메라로)?"
 _TRACKING_ACTION = r"(?:자동(?:으로)?)?추적"
 _TRACKING_POLITE = rf"(?:{_POLITE_REQUEST}|봐|라)?"
@@ -155,9 +162,14 @@ _START_TRACKING = re.compile(
     rf"(?:을|를)?(?:켜{_TRACKING_POLITE}|켜{_TARGET_WISH}|(?:시작|활성화){_TARGET_ENDING}))|"
     rf"(?:따라(?:가|다녀)?|쫓아가)(?:도록해|게해)?{_TRACKING_POLITE})"
 )
-_STOP_TRACKING = re.compile(
+_STOP_COMMAND = (rf"(?:좀)?(?:(?:꺼|멈춰|그만해){_TRACKING_POLITE}|(?:끄|멈추){_TARGET_WISH}|"
+                 rf"(?:해제|중지|중단|비활성화){_TARGET_ENDING})")
+_STOP_TRACKING = re.compile(rf"{_TRACKING_SUBJECT}{_TRACKING_ACTION}(?:을|를|만)?{_STOP_COMMAND}")
+_REMOVE_INTEREST_COMMAND = rf"(?:좀)?(?:(?:지워|빼){_TARGET_POLITE}|(?:지우|빼){_TARGET_WISH}|(?:삭제|제거|제외|해제){_TARGET_ENDING})(?:좀)?"
+_STOP_AND_REMOVE_INTEREST = re.compile(
     rf"{_TRACKING_SUBJECT}{_TRACKING_ACTION}(?:을|를)?"
-    rf"(?:꺼{_TRACKING_POLITE}|끄{_TARGET_WISH}|(?:해제|중지|중단|비활성화){_TARGET_ENDING})"
+    rf"(?:(?:끄|멈추|그만하|중지하|중단하)고|{_STOP_COMMAND})(?:,|그리고)?"
+    rf"(?:관심종(?:목록)?에서)?(?:도)?{_REMOVE_INTEREST_COMMAND}"
 )
 _TARGET_ORDER = re.compile(
     rf"(?:{_TARGET_LIST}(?:을|를|은|는|도)?관심종(?:으로|로|에)?|"
@@ -167,7 +179,7 @@ _TARGET_ORDER = re.compile(
 )
 _REMOVE_TARGET_ORDER = re.compile(
     rf"(?:관심종(?:목록)?(?:에서)?{_TARGET_LIST}(?:을|를|도)?|{_TARGET_LIST}(?:을|를|도)?관심종(?:목록)?에서)"
-    rf"(?:(?:지워|빼){_TARGET_POLITE}|(?:지우|빼){_TARGET_WISH}|(?:삭제|제거|제외|해제){_TARGET_ENDING})"
+    rf"{_REMOVE_INTEREST_COMMAND}"
 )
 _PRIVATE_REQUEST = re.compile(
     r"개인정보|개인신상|주민등록|주민번호|여권번호|계좌번호|카드번호|전화번호|연락처|이메일주소|집주소|"
@@ -252,6 +264,9 @@ def _request_context(prompt):
 
 def _schemas(ctx):
     species = {"type": "string", "enum": [ctx.species]} if ctx.species else {"type": "null"}
+    if ctx.stops_and_removes_interest:
+        return [_tool("stop_tracking_and_remove_interest", "자동 추적을 끄고 지정 종을 관심종에서 뺀다.",
+                      {"species": species})]
     if ctx.target_requested:
         if ctx.target_tool == "set_target":
             return [_tool("set_target", "지정한 종을 관심종으로 등록한다.", {"species": species})]
@@ -300,13 +315,15 @@ class ObservationAgent:
         ctx = _request_context(prompt)
         if isinstance(ctx, SpeciesClarification):
             return ctx.reply(prompt.strip())
-        if not ctx.target_requested and "관심종" in ctx.text and re.search(r"추가|등록|지정|지워|빼|삭제|제거|제외", ctx.text):
+        interest_command = ctx.target_requested or ctx.stops_and_removes_interest
+        if not interest_command and "관심종" in ctx.text and re.search(r"추가|등록|지정|지워|빼|삭제|제거|제외", ctx.text):
             raise ValueError("YOLO 클래스명과 관심종 추가 또는 제거 요청을 함께 입력해 주세요.")
-        if (not ctx.target_requested and ctx.tracking_requested and ctx.tracking_enabled is None
+        if (not interest_command and ctx.tracking_requested and ctx.tracking_enabled is None
                 and not (ctx.observation_requested or ctx.alert_requested)):
             raise ValueError(_TRACKING_REQUEST_HELP)
-        if ctx.target_requested:
-            change_interest = self.remove_interest_species if ctx.remove_interest else self.set_target
+        if interest_command:
+            removes = ctx.remove_interest or ctx.stops_and_removes_interest
+            change_interest = self.remove_interest_species if removes else self.set_target
             if change_interest is None:
                 raise AgentUnavailable("관심종 목록을 변경할 수 없어요.")
         if not self.single_request.acquire(blocking=False):
@@ -346,6 +363,10 @@ class ObservationAgent:
 
     @staticmethod
     def _check_args(ctx, name, args):
+        if ctx.stops_and_removes_interest:
+            if name != "stop_tracking_and_remove_interest" or args != {"species": ctx.species}:
+                raise ValueError("추적 중단과 관심종 제거에 지정한 종을 확인해 주세요.")
+            return
         if ctx.target_requested:
             names = args.get("species")
             if (name != ctx.target_tool or set(args) != {"species"}
@@ -388,6 +409,9 @@ class ObservationAgent:
             elif name == "remove_interest_species":
                 removed = self.remove_interest_species(ctx.interest_species)
                 result = {"species": list(ctx.interest_species), "removed": list(removed)}
+            elif name == "stop_tracking_and_remove_interest":
+                removed = self.remove_interest_species((ctx.species,), stop_tracking=True)
+                result = {"species": ctx.species, "removed": bool(removed)}
             else:
                 apply = self.set_tracking if name == "set_tracking" else self.store.set_alert
                 apply(ctx.species, args["enabled"])
@@ -406,13 +430,15 @@ class ObservationAgent:
             system = "관심종 변경 함수를 한 번 호출한다. 지정된 모든 클래스명을 그대로 사용한다."
         elif ctx.tracking_enabled is not None:
             system = "지정된 종과 켜기·끄기 값으로 set_tracking을 한 번 호출한다."
+        elif ctx.stops_and_removes_interest:
+            system = "지정된 종으로 추적 중단과 관심종 제거 함수를 한 번 호출한다."
         elif "get_daily_summary" in offered:
             system += f" 조회일은 {ctx.day.isoformat()}(한국 시간)이다."
             if conditional:
                 system += " 조건부 알림은 먼저 실제 출현 기록을 조회한다."
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
         calls = []
-        explicit_control = ctx.target_requested or ctx.tracking_enabled is not None
+        explicit_control = ctx.target_requested or ctx.stops_and_removes_interest or ctx.tracking_enabled is not None
         first, name, args = self._select(messages, schemas, tool_choice="required" if explicit_control else "auto")
         if not conditional:
             if name not in offered:
@@ -444,6 +470,9 @@ class ObservationAgent:
 
     def _run_demo(self, ctx):
         calls = []
+        if ctx.stops_and_removes_interest:
+            self._execute(ctx, calls, "stop_tracking_and_remove_interest", {"species": ctx.species})
+            return self._reply(calls, "demo")
         if ctx.target_requested:
             species = ctx.species if ctx.target_tool == "set_target" else list(ctx.interest_species)
             self._execute(ctx, calls, ctx.target_tool, {"species": species})
@@ -460,7 +489,8 @@ class ObservationAgent:
             result = self._execute(ctx, calls, "get_daily_summary", args)
             if action == "get_daily_summary" or not result["count"]:
                 return self._reply(calls, "demo")
-        enabled = not bool(re.search(r"꺼|끄|해제|중지|중단|비활성", ctx.text))
+        enabled = (ctx.tracking_enabled if action == "set_tracking"
+                   else not bool(re.search(r"꺼|끄|해제|중지|중단|비활성", ctx.text)))
         self._execute(ctx, calls, action, {"species": ctx.species, "enabled": enabled})
         return self._reply(calls, "demo")
 
@@ -497,6 +527,11 @@ class ObservationAgent:
                 statements.append(f"{subject}을 관심종으로 등록했어요.")
             elif name == "set_tracking" and result["enabled"]:
                 statements.append(f"{subject}을 관심종에 포함해 자동 추적을 켰어요.")
+            elif name == "stop_tracking_and_remove_interest":
+                if result["removed"]:
+                    statements.append(f"자동 추적을 멈추고 관심종에서 {subject}을 뺐어요.")
+                else:
+                    statements.append(f"자동 추적을 멈췄어요. 관심종에 {subject}이 없어요.")
             else:
                 action = "자동 추적" if name == "set_tracking" else "출현 알림"
                 state = "켰어요" if result["enabled"] else "껐어요"

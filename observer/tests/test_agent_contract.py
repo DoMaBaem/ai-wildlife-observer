@@ -68,7 +68,7 @@ class ModelContractTest(unittest.TestCase):
                 self.set_tracking.assert_not_called()
 
     def test_confirming_exact_class_resumes_the_original_request(self):
-        for prompt in ("고양이", "집고양이 알림을 켜 줘", "고양이 추적을 켜 줘"):
+        for prompt in ("고양이", "고양이 알림을 켜 줘", "고양이 추적을 켜 줘"):
             with self.subTest(prompt=prompt):
                 self.assertEqual(self.agent.request(prompt)["calls"], [])
         result = self.agent.request("오늘 고양이가 몇 번 나왔어?")
@@ -257,6 +257,7 @@ class ModelContractTest(unittest.TestCase):
             ("Domestic Cat을 추적해줄 수 있나?", True),
             ("Domestic Cat을 추적하고 싶어", True),
             ("Domestic Cat 추적을 끄고 싶어", False),
+            ("집고양이 추적만 멈춰 줘", False),
         ):
             with self.subTest(prompt=prompt):
                 self.transport.side_effect = [model_message(enable("set_tracking", active=enabled))]
@@ -272,8 +273,9 @@ class ModelContractTest(unittest.TestCase):
                 self.assertEqual(fields["species"]["enum"], [CAT])
                 self.assertEqual(fields["enabled"]["enum"], [enabled])
         self.assertEqual([call.args for call in self.set_tracking.call_args_list],
-                         [(CAT, True), (CAT, True), (CAT, True), (CAT, False)])
+                         [(CAT, True), (CAT, True), (CAT, True), (CAT, False), (CAT, False)])
         self.set_target.assert_not_called()
+        self.remove_interest_species.assert_not_called()
 
     def test_direct_alert_does_not_execute_unoffered_read(self):
         self.transport.side_effect = [model_message(summary())]
@@ -288,6 +290,29 @@ class ModelContractTest(unittest.TestCase):
             with self.subTest(prompt=prompt), self.assertRaisesRegex(ValueError, "처럼 입력해 주세요"):
                 self.agent.request(prompt)
         self.transport.assert_not_called()
+        self.set_tracking.assert_not_called()
+
+    def test_compound_tracking_stop_and_interest_removal_use_one_exact_class_call(self):
+        clarification = self.agent.request("고양이 추적 멈춰줘 제거좀")
+        self.assertEqual(clarification["provider"], "clarification")
+        self.transport.assert_not_called()
+        tool = "stop_tracking_and_remove_interest"
+        for bad in (tool_response(tool, {"species": "Bobcat"}), enable("set_tracking", active=False)):
+            self.transport.side_effect = [model_message(bad)]
+            with self.assertRaises(ValueError):
+                self.agent.request("집고양이 추적 멈춰줘 제거좀")
+        self.remove_interest_species.assert_not_called()
+        self.remove_interest_species.return_value = (CAT,)
+        for prompt in ("집고양이 추적 멈춰줘 제거좀", "Domestic Cat 추적을 멈추고 관심종 목록에서도 빼 줘"):
+            with self.subTest(prompt=prompt):
+                self.transport.side_effect = [model_message(tool_response(tool, {"species": CAT}))]
+                reply = self.agent.request(prompt)
+                self.assertEqual(reply["calls"][0]["result"], {"species": CAT, "removed": True})
+                self.assertIn("자동 추적을 멈추고", reply["answer"])
+                payload = json.loads(self.transport.call_args.args[0].data)
+                self.assertEqual([item["function"]["name"] for item in payload["tools"]], [tool])
+                self.assertEqual(payload["tool_choice"], "required")
+                self.remove_interest_species.assert_called_with((CAT,), stop_tracking=True)
         self.set_tracking.assert_not_called()
 
     def test_wrong_or_unvalidated_model_calls_cannot_change_state(self):

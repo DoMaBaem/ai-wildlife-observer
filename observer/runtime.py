@@ -143,9 +143,9 @@ class Observer:
             self.control.add_interest_species(names)
             self.publish("state", self.control.state())
 
-    def agent_remove_interest_species(self, species):
+    def agent_remove_interest_species(self, species, *, stop_tracking=False):
         with self.lock:
-            removed = self.control.remove_interest_species(species)
+            removed = self.control.remove_interest_species(species, stop_tracking=stop_tracking)
             self.publish("state", self.control.state())
             return removed
 

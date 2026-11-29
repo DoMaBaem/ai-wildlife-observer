@@ -12,7 +12,8 @@
   {% endif %}
   <script type="module" src="{{ url_for('static', filename='dashboard.js') }}"></script>
 </head>
-<body data-mqtt-port="{{ mqtt_ws_port or '' }}" data-device="{{ '라즈베리파이' if pi else '개발 모드' }}">
+<body data-mqtt-port="{{ mqtt_ws_port or '' }}" data-device="{{ '라즈베리파이' if pi else '개발 모드' }}"
+      data-live-sensor-window="{{ live_sensor_window }}">
 <header class="masthead">
   <div class="wrap">
     <a class="brand" href="#live"><span class="brand-mark" aria-hidden="true"><span></span></span>생태 관측 시스템</a>

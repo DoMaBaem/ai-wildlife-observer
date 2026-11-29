@@ -6,6 +6,9 @@ import sqlite3
 from .domain import Detection, KST, timestamp
 
 
+LIVE_SENSOR_WINDOW = 40
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sensor_readings (
     sensor_readings_id INTEGER PRIMARY KEY,
@@ -99,7 +102,7 @@ class Store:
                 "VALUES (?, ?, ?, ?)", (timestamp(at), temperature, humidity, light),
             )
 
-    def latest_samples(self, limit=20):
+    def latest_samples(self, limit=LIVE_SENSOR_WINDOW):
         with self.connect() as db:
             rows = db.execute(
                 "SELECT measured_at AS sampled_at, temperature_c, humidity_pct, light_raw AS light_adc "
