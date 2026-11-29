@@ -128,8 +128,8 @@ function showAppearance(event) {
   if (seenEvents.has(event.event_id)) return;
   seenEvents.add(event.event_id);
   if (seenEvents.size > 300) seenEvents.delete(seenEvents.values().next().value);
-  find("#appearance").textContent =
-    (speciesLabels.get(event.species) || event.species) + " 출현 · " + formatTime(event.observed_at);
+  const species = speciesLabels.get(event.species) || event.species;
+  find("#appearance").textContent = `최근 관심종 출현 · ${species} · ${formatTime(event.observed_at)}`;
   getRecords();
 }
 
