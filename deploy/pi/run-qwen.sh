@@ -23,7 +23,8 @@ if [[ ! -s "$model" ]]; then
     printf '%s  %s\n' bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517 "$model.part" | sha256sum --check
     mv "$model.part" "$model"
 fi
-exec "$server" --model "$model" --alias qwen --jinja --chat-template-kwargs '{"enable_thinking":false}' \
+exec "$server" --model "$model" --alias qwen --jinja --chat-template-file deploy/pi/qwen-tools.jinja \
+    --chat-template-kwargs '{"enable_thinking":false}' \
     --ctx-size "${QWEN_CONTEXT:-1024}" --threads "${QWEN_THREADS:-2}" --parallel 1 \
     --batch-size 128 --ubatch-size 64 --cache-ram 0 --ctx-checkpoints 2 \
     --host 127.0.0.1 --port 8081

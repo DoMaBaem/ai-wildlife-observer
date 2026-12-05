@@ -28,6 +28,7 @@ def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모
         return render_template("dashboard.html", species=labels, mqtt_ws_port=mqtt_ws_port,
                                live_sensor_window=LIVE_SENSOR_WINDOW,
                                camera_label=camera_label, pi=pi,
+                               exact_view=pi and request.args.get("view") == "detections",
                                agent_provider="Qwen" if llama_url else "모의 에이전트")
 
     @app.get("/api/performance")
@@ -36,7 +37,8 @@ def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모
 
     @app.get("/video")
     def video():
-        return Response(observer.frames.stream(), content_type="multipart/x-mixed-replace; boundary=frame",
+        frames = observer.detection_frames if request.args.get("view") == "detections" else observer.frames
+        return Response(frames.stream(), content_type="multipart/x-mixed-replace; boundary=frame",
                         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @app.get("/observations/images/<filename>")

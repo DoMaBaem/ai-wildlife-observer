@@ -1,7 +1,10 @@
 from datetime import timedelta
 from pathlib import Path
+from queue import Queue
 from tempfile import TemporaryDirectory
+from threading import Event, Thread
 import unittest
+from unittest.mock import Mock, patch
 
 try:
     from observer.web import create_app
@@ -17,6 +20,79 @@ from observer.store import LIVE_SENSOR_WINDOW, Store
 
 @unittest.skipIf(create_app is None, "Install observer/requirements.txt to test the Flask app")
 class DashboardTest(unittest.TestCase):
+    def test_live_preview_keeps_up_while_detector_uses_only_newest_capture(self):
+        fixture = Path(__file__).resolve().parents[1] / "static" / "demo-scene.jpg"
+        inputs, published, inferred = Queue(), Queue(), Queue()
+        release_detector = Event()
+        devices = DemoDevices(fixture)
+
+        def detect(frame):
+            inferred.put(frame)
+            if frame == 1:
+                release_detector.wait(timeout=4)
+            return devices.scene.copy(), []
+
+        devices.capture_bgr = inputs.get
+        devices.detector = Mock(detect=detect)
+        with TemporaryDirectory() as folder, patch("observer.runtime.rgb_image", return_value=devices.scene):
+            observer = Observer(Store(Path(folder)), devices)
+            reader = Thread(target=lambda: self._read_stream(observer.frames, published), daemon=True)
+            # Register the real stream reader before sending the first camera input.
+            reader.start()
+            with observer.frames.ready:
+                self.assertTrue(observer.frames.ready.wait_for(lambda: observer.frames.viewers > 0, timeout=1))
+            observer.start()
+            try:
+                inputs.put(1)
+                self.assertEqual(inferred.get(timeout=2), 1)
+                for frame in (1, 2, 3):
+                    if frame > 1:
+                        inputs.put(frame)
+                    self.assertIn(b"X-Capture-Monotonic:", published.get(timeout=2))
+                self.assertTrue(inferred.empty())
+                release_detector.set()
+                self.assertEqual(inferred.get(timeout=2), 3)
+                page = create_app(observer, pi=True).test_client().get("/?view=detections")
+                self.assertIn(b'id="camera-feed" src="/video?view=detections"', page.data)
+            finally:
+                release_detector.set()
+                observer.stopping.set()
+                inputs.put(None)
+                observer.stop()
+                reader.join(timeout=2)
+            self.assertFalse(reader.is_alive())
+
+    @staticmethod
+    def _read_stream(frames, published):
+        for packet in frames.stream():
+            published.put(packet)
+
+    def test_live_overlay_expires_from_source_capture_and_clears_on_capture_failure(self):
+        fixture = Path(__file__).resolve().parents[1] / "static" / "demo-scene.jpg"
+        animal = Detection(3, "Domestic Cat", .8, (.2, .2, .6, .6))
+        devices = DemoDevices(fixture)
+        frames = iter([1, 2, None, 3])
+        with TemporaryDirectory() as folder:
+            devices.capture_bgr = lambda: next(frames)
+            observer = Observer(Store(Path(folder)), devices)
+            observer.overlay = (10, [animal], None)
+            observer.frames.viewers = 1
+            output = []
+
+            def save(jpeg, captured_at):
+                output.append(jpeg)
+                if captured_at == 13:
+                    observer.stopping.set()
+
+            with (patch("observer.runtime.monotonic", side_effect=[10.5, 12, 12.1, 13]),
+                  patch("observer.runtime.rgb_image", side_effect=lambda _: devices.scene.copy()),
+                  patch.object(observer.frames, "publish", side_effect=save)):
+                observer._capture_loop()
+            plain = jpeg_bytes(devices.scene)
+            self.assertNotEqual(output[0], plain)
+            self.assertEqual(output[1:], [plain, plain])
+            self.assertIsNone(observer.overlay)
+
     def test_live_history_and_dashboard_agree_on_latest_40_samples(self):
         with TemporaryDirectory() as folder:
             fixture = Path(__file__).resolve().parents[1] / "static" / "demo-scene.jpg"

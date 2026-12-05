@@ -13,12 +13,23 @@
 
 보고서에 실행 코드를 첨부할 때는 시연에 사용한 Git 커밋과 `observer/`, `deploy/pi/`를 함께 기록한다. 학습을 설명할 때는 `model_development/training/`과 `model_development/evaluation/`을 참고한다. SQLite, 관측 사진, Qwen 모델 캐시는 실행 환경의 `observer-data/`에 저장된다.
 
-## Raspberry Pi에서 실행
+## 1차 촬영 버전 실행
+
+촬영 장치에서는 저장소 루트에서 다음 명령을 사용한다. 시작하면 팬·틸트가 보정 원점으로 이동한다.
+
+```bash
+cd ~/final/ai-wildlife-observer
+./deploy/pi/run-demo.sh
+```
+
+노트북에서 터미널에 출력된 대시보드 주소를 연다. 종료할 때는 같은 폴더에서 `./deploy/pi/run-demo.sh stop`을 실행한다. 실행기는 홈 가상환경 `~/.venv`, 브로커 설정 `~/mos.conf`, 저장소의 실측 서보 보정값을 사용한다. [촬영 버전의 성능 측정과 확인된 제한](deploy/pi/FIELD_RESULTS.md)
+
+## Raspberry Pi에서 최초 설치
 
 파이에서 Codex로 설치와 실기 시연을 이어갈 때는 [실기 인계 문서와 복사용 프롬프트](deploy/pi/CODEX_HANDOFF.md)를 사용한다.
 
 ```bash
-git clone https://github.com/DoMaBaem/ai-wildlife-observer.git
+git clone --branch pi/field-demo-20261129 https://github.com/DoMaBaem/ai-wildlife-observer.git
 cd ai-wildlife-observer
 bash deploy/pi/setup.sh
 ```

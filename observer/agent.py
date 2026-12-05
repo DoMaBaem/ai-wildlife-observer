@@ -46,6 +46,7 @@ class RequestContext:
     remove_interest: bool = False
     question: bool = False
     interest_removals: tuple[str, ...] = ()
+    day_argument: str = "today"
 
     @property
     def alert_requested(self):
@@ -292,7 +293,8 @@ def _request_context(prompt):
         return SpeciesClarification(next(iter(ambiguous)))
     if not names and not all_species:
         raise ValueError("정확한 YOLO 클래스명을 입력해 주세요. 전체 집계에는 ‘전체 동물’이라고 적어 주세요.")
-    day = _today()
+    requested_on = _today()
+    day = requested_on
     days = re.findall(r"\d{4}-\d{2}-\d{2}|오늘|어제|그저께|그제", compact)
     if len(set(days)) > 1:
         raise ValueError("조회할 날짜를 하나만 입력해 주세요.")
@@ -302,7 +304,8 @@ def _request_context(prompt):
         elif days[0] != "오늘":
             day -= timedelta(days=1 if days[0] == "어제" else 2)
     return RequestContext(compact, next(iter(names), None), day,
-                          question=normalized.rstrip(".!。").endswith(("?", "？")))
+                          question=normalized.rstrip(".!。").endswith(("?", "？")),
+                          day_argument="today" if day == requested_on else day.isoformat())
 
 
 def _schemas(ctx):
@@ -324,8 +327,8 @@ def _schemas(ctx):
         return [_tool(ctx.target_tool, description,
                       {"species": {"type": "array", "items": {"type": "string", "enum": names},
                                    "minItems": len(names), "maxItems": len(names)}})]
-    daily = _tool("get_daily_summary", "하루 출현 횟수와 마지막 관측 시각을 조회한다.",
-                  {"date": {"type": "string", "description": "한국 날짜 YYYY-MM-DD 또는 today"}, "species": species})
+    daily = _tool("get_daily_summary", "일일 출현 횟수와 마지막 시각 조회",
+                  {"date": {"type": "string", "enum": [ctx.day_argument]}, "species": species})
     if not ctx.species or (ctx.alert_requested and ctx.prior_observation):
         return [daily]
     switch = {"species": species, "enabled": {"type": "boolean"}}
@@ -389,7 +392,7 @@ class ObservationAgent:
             self.single_request.release()
 
     def _select(self, messages, schemas, *, tool_choice="auto"):
-        payload = {"model": "qwen", "messages": messages, "tools": schemas,
+        payload = {"model": "qwen", "messages": messages, "tools": schemas, "parallel_tool_calls": False,
                    "tool_choice": tool_choice, "temperature": 0, "max_tokens": 192}
         request = Request(self.llama_url.rstrip("/") + "/v1/chat/completions",
                           data=json.dumps(payload, ensure_ascii=False).encode(),
@@ -444,8 +447,7 @@ class ObservationAgent:
         if name not in allowed or args.get("species") != ctx.species:
             raise ValueError("함수 또는 동물이 요청과 달라 실행하지 않았어요.")
         if name == "get_daily_summary":
-            if (set(args) != {"date", "species"} or not isinstance(args["date"], str)
-                    or parse_day(args["date"]) != ctx.day):
+            if set(args) != {"date", "species"} or args["date"] not in (ctx.day_argument, ctx.day.isoformat()):
                 raise ValueError("관측 날짜 또는 동물이 요청과 달라 조회하지 않았어요.")
             if not ctx.observation_requested:
                 raise ValueError("동물의 출현 기록을 조회하는 요청인지 확인해 주세요.")
@@ -491,27 +493,24 @@ class ObservationAgent:
         schemas = _schemas(ctx)
         offered = {tool["function"]["name"] for tool in schemas}
         conditional = ctx.alert_requested and ctx.prior_observation
-        system = "생태 관측 요청에 맞는 함수 하나를 호출한다. 모호하면 호출하지 않는다."
-        if ctx.target_requested:
-            system = "조사 대상종 변경 함수를 한 번 호출한다. 지정된 모든 클래스명을 그대로 사용한다."
-        elif ctx.tracking_enabled is not None:
-            system = "지정된 종과 켜기·끄기 값으로 set_tracking을 한 번 호출한다."
-        elif ctx.stops_and_removes_interest:
-            system = "지정된 종으로 추적 중단과 조사 대상종 제거 함수를 한 번 호출한다."
-        elif "get_daily_summary" in offered:
-            system += f" 조회일은 {ctx.day.isoformat()}(한국 시간)이다."
-            if conditional:
-                system += " 조건부 출현 표시는 먼저 실제 출현 기록을 조회한다."
+        system = "요청에 맞는 함수 하나만 호출한다."
+        if conditional:
+            ctx.validate_switch("set_alert", True)
+            system += " 조건부 표시는 출현 기록부터 조회한다."
+        elif len(schemas) > 1:
+            system += " 모호하면 호출하지 않는다."
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
         calls = []
-        explicit_control = ctx.target_requested or ctx.stops_and_removes_interest or ctx.tracking_enabled is not None
-        first, name, args = self._select(messages, schemas, tool_choice="required" if explicit_control else "auto")
+        explicit_control = (ctx.target_requested or ctx.stops_and_removes_interest
+                            or ctx.tracking_enabled is not None or ctx.direct_alert())
+        explicit_summary = offered == {"get_daily_summary"} and ctx.observation_requested
+        choice = "required" if explicit_control or explicit_summary else "auto"
+        first, name, args = self._select(messages, schemas, tool_choice=choice)
         if not conditional:
             if name not in offered:
                 raise ValueError("요청에 제공된 함수가 아니어서 실행하지 않았어요.")
             self._execute(ctx, calls, name, args)
             return self._reply(calls, "qwen")
-        ctx.validate_switch("set_alert", True)
         if name not in {"get_daily_summary", "set_alert"}:
             raise ValueError("조건부 출현 표시를 위한 함수가 선택되지 않았어요.")
         if name == "set_alert":
@@ -521,7 +520,12 @@ class ObservationAgent:
         record = self._execute(ctx, calls, "get_daily_summary", lookup_args)
         if record["count"] == 0:
             return self._reply(calls, "qwen")
-        feedback = record if name == "get_daily_summary" else {"applied": False, "verified_observation": record}
+        # The read's arguments already identify the day and species. Its count decides the second call.
+        feedback = {"count": record["count"]} if name == "get_daily_summary" else {
+            "applied": False, "verified_observation": {
+                "date": record["date"], "species": record["species"], "count": record["count"],
+            },
+        }
         messages[0] = {"role": "system", "content": "실제 관측이 확인됐다. 해당 종의 대시보드 출현 표시를 켠다."}
         messages.append({"role": "assistant", "content": "", "tool_calls": [first]})
         messages.append({"role": "tool", "tool_call_id": first["id"], "content": json.dumps(feedback, ensure_ascii=False)})

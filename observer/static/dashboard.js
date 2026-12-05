@@ -46,6 +46,9 @@ let historyRequest = 0;
 let recordRequest = 0;
 let speciesChoices = [];
 const photoDialog = find("#observation-photo");
+find("#camera-view")?.addEventListener("change", (event) => {
+  find("#camera-feed").src = event.target.value;
+});
 
 function formatTime(value) {
   return value ? timeKst.format(new Date(value)) : "–";

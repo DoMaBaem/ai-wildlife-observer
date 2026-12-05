@@ -11,6 +11,13 @@ DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[1] / "model_development" / 
 RELINK_SECONDS = 4.0
 
 
+def rgb_image(bgr):
+    height, width = bgr.shape[:2]
+    if not bgr.flags.c_contiguous:
+        bgr = bgr.copy()
+    return Image.frombytes("RGB", (width, height), bgr, "raw", "BGR")
+
+
 def is_obscured_detection(image, bounds):
     left, top, right, bottom = bounds
     if (right - left) * (bottom - top) < 0.75:
@@ -133,7 +140,7 @@ class WildlifeDetector:
     def detect(self, bgr):
         result = self.model.track(bgr, tracker="bytetrack.yaml", persist=True,
                                   device="cpu", imgsz=640, verbose=False)[0]
-        image = Image.fromarray(bgr[:, :, ::-1].copy())
+        image = rgb_image(bgr)
         boxes = result.boxes
         if boxes is None or boxes.id is None:
             return image, self.continuity.resolve([], image, monotonic())

@@ -57,6 +57,7 @@ h2 { font-size: 1.15rem; line-height: 1.35; letter-spacing: -.04em; }
 .camera-head, .camera-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 9px 16px; min-height: 40px; }
 .camera-head h2 { font-size: .88rem; letter-spacing: .01em; }
 .camera-head small { color: #bdcfbf; font-size: .76rem; }
+.camera-head select { max-width: 75%; color-scheme: dark; background: #25332b; color: #edf3ef; border: 1px solid #506357; padding: 4px 6px; border-radius: 4px; font: inherit; font-size: .8rem; }
 .frame { background: #17231d; }
 .frame img { display: block; width: 100%; height: auto; aspect-ratio: auto 4 / 3; }
 .camera-footer { flex-wrap: wrap; color: #d3e1d6; font-size: .78rem; font-variant-numeric: tabular-nums; }

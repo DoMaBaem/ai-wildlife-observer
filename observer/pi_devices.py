@@ -149,7 +149,7 @@ class PiDevices:
     def sample(self):
         return self.sensors.sample()
 
-    def frame(self, state):
+    def capture_bgr(self):
         if self.capture_job is None:
             self.capture_job = self.camera.capture_array("main", wait=False)
         try:
@@ -161,6 +161,12 @@ class PiDevices:
             self.capture_job = None
             raise
         self.capture_job = None
+        return bgr
+
+    def frame(self, state):
+        bgr = self.capture_bgr()
+        if bgr is None:
+            return None
         self.captured_at = monotonic()
         return self.detector.detect(bgr)
 

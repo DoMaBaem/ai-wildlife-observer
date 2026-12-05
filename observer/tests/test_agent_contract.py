@@ -41,9 +41,9 @@ class ModelContractTest(unittest.TestCase):
         self.agent = ObservationAgent(self.store, self.set_tracking, "http://127.0.0.1:8081",
                                       set_target=self.set_target, remove_interest_species=self.remove_interest_species,
                                       update_interest_species=self.update_interest_species)
-        self.today = patch("observer.agent._today", return_value=DAY)
-        self.today.start()
-        self.addCleanup(self.today.stop)
+        today = patch("observer.agent._today", return_value=DAY)
+        self.today = today.start()
+        self.addCleanup(today.stop)
         transport = patch("observer.agent.urlopen")
         self.transport = transport.start()
         self.addCleanup(transport.stop)
@@ -253,7 +253,7 @@ class ModelContractTest(unittest.TestCase):
         self.assertEqual(second["messages"][-1]["tool_call_id"], "tool-1")
         self.assertEqual(json.loads(second["messages"][-1]["content"])["count"], 2)
         self.assertEqual([t["function"]["name"] for t in second["tools"]], ["set_alert"])
-        self.assertEqual(first["tool_choice"], "auto")
+        self.assertEqual(first["tool_choice"], "required")
         self.assertEqual(second["tool_choice"], "required")
         permitted = second["tools"][0]["function"]["parameters"]["properties"]
         self.assertEqual(permitted["species"]["enum"], [CAT])
@@ -421,6 +421,36 @@ class ModelContractTest(unittest.TestCase):
         result = self.agent.request("Domestic Cat 오늘 얼굴 좀 비췄나?")
         self.assertEqual(result["calls"][0]["result"]["count"], 0)
         self.store.daily_summary.assert_called_once_with(DAY, CAT)
+
+    def test_read_schema_binds_relative_day_with_one_model_call(self):
+        day = "2026-11-28"
+        self.store.daily_summary.return_value = {"count": 1, "date": day, "species": CAT, "last_seen_at": None}
+        self.transport.side_effect = [model_message(summary(day))]
+        result = self.agent.request("어제 집고양이가 몇 번 나왔어?")
+        self.assertEqual(result["provider"], "qwen")
+        self.store.daily_summary.assert_called_once_with(date.fromisoformat(day), CAT)
+        self.transport.assert_called_once()
+        payload = json.loads(self.transport.call_args.args[0].data)
+        self.assertFalse(payload["parallel_tool_calls"])
+        self.assertEqual(payload["tool_choice"], "required")
+        tool, = payload["tools"]
+        self.assertEqual(tool["function"]["parameters"]["properties"]["date"]["enum"], [day])
+
+    def test_today_stays_bound_to_request_date_across_korean_midnight(self):
+        tomorrow = date(2026, 11, 30)
+        def after_midnight(*args, **kwargs):
+            self.today.return_value = tomorrow
+            return model_message(summary("today"))
+
+        self.transport.side_effect = after_midnight
+        self.agent.request("오늘 집고양이가 몇 번 나왔어?")
+        self.store.daily_summary.assert_called_once_with(DAY, CAT)
+
+        self.today.return_value = DAY
+        self.transport.side_effect = [model_message(summary("today"))]
+        with self.assertRaises(ValueError):
+            self.agent.request("어제 집고양이가 몇 번 나왔어?")
+        self.store.daily_summary.assert_called_once()
 
     def test_failed_or_wrong_second_call_does_not_write(self):
         self.set_count(1)

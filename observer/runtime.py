@@ -12,9 +12,11 @@ from PIL import Image, ImageDraw
 from .control import TrackingConfig, TrackingControl
 from .domain import Detection, utc_now
 from .store import Store
+from .vision import rgb_image
 
 
 LOG = logging.getLogger(__name__)
+OVERLAY_MAX_AGE_SECONDS = 1.8
 
 
 class LatestFrame:
@@ -22,12 +24,15 @@ class LatestFrame:
         self.ready = Condition()
         self.version = 0
         self.jpeg = None
+        self.captured_at = None
+        self.viewers = 0
         self.closed = False
 
-    def publish(self, jpeg):
+    def publish(self, jpeg, captured_at):
         with self.ready:
             self.version += 1
             self.jpeg = jpeg
+            self.captured_at = captured_at
             self.ready.notify_all()
 
     def close(self):
@@ -36,16 +41,22 @@ class LatestFrame:
             self.ready.notify_all()
 
     def stream(self):
-        previous = 0
-        while True:
+        with self.ready:
+            self.viewers += 1
+            previous = self.version
+        try:
+            while True:
+                with self.ready:
+                    self.ready.wait_for(lambda: self.closed or previous != self.version)
+                    if self.closed:
+                        return
+                    previous, jpeg, captured_at = self.version, self.jpeg, self.captured_at
+                header = (f"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n"
+                          f"X-Capture-Monotonic: {captured_at:.6f}\r\n\r\n").encode("ascii")
+                yield header + jpeg + b"\r\n"
+        finally:
             with self.ready:
-                self.ready.wait_for(lambda: self.closed or previous != self.version, timeout=5)
-                if self.closed:
-                    return
-                if self.version == previous:
-                    continue
-                previous, jpeg = self.version, self.jpeg
-            yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n"
+                self.viewers -= 1
 
 
 def jpeg_bytes(image):
@@ -97,6 +108,11 @@ class Observer:
                                        save_interest_species=store.save_interest_species)
         self.frame_period, self.sample_period = frame_period, sample_period
         self.frames = LatestFrame()
+        self.capture_bgr = getattr(devices, "capture_bgr", None)
+        self.detection_frames = LatestFrame() if self.capture_bgr else self.frames
+        self.capture_ready = Condition()
+        self.latest_capture = None
+        self.overlay = None
         self.run_id = uuid4().hex
         self.stopping = Event()
         self.threads = []
@@ -188,7 +204,10 @@ class Observer:
         }
 
     def start(self):
-        for name, fn in (("camera", self._camera_loop), ("sensors", self._sensor_loop)):
+        workers = [("camera", self._camera_loop), ("sensors", self._sensor_loop)]
+        if self.capture_bgr:
+            workers.insert(0, ("capture", self._capture_loop))
+        for name, fn in workers:
             worker = Thread(target=fn, name=name, daemon=True)
             worker.start()
             self.threads.append(worker)
@@ -196,15 +215,56 @@ class Observer:
     def stop(self):
         self.stopping.set()
         self.frames.close()
+        self.detection_frames.close()
+        with self.capture_ready:
+            self.capture_ready.notify_all()
         for thread in self.threads:
             thread.join()
+
+    def _capture_loop(self):
+        while not self.stopping.is_set():
+            try:
+                bgr = self.capture_bgr()
+            except Exception:
+                LOG.exception("Camera capture failed")
+                bgr = None
+            captured_at = monotonic()
+            with self.capture_ready:
+                # The detector takes whichever capture is newest when it becomes free.
+                self.latest_capture = captured_at, bgr
+                if bgr is None:
+                    self.overlay = None
+                overlay = self.overlay
+                self.capture_ready.notify()
+            if bgr is None:
+                self.stopping.wait(0.25)
+                continue
+            if self.frames.viewers:
+                try:
+                    image = rgb_image(bgr)
+                    if overlay and captured_at - overlay[0] <= OVERLAY_MAX_AGE_SECONDS:
+                        self._draw_detections(image, overlay[1], overlay[2])
+                    self.frames.publish(jpeg_bytes(image), captured_at)
+                except Exception:
+                    LOG.exception("Live preview failed")
 
     def _camera_loop(self):
         use_pulses = self.control.config.pulse_directions is not None
         pan_key, tilt_key = ("pan_us", "tilt_us") if use_pulses else ("pan_deg", "tilt_deg")
+        captured_at = None
         while not self.stopping.is_set():
             try:
-                captured = self.devices.frame(self.control.state())
+                if self.capture_bgr:
+                    with self.capture_ready:
+                        self.capture_ready.wait_for(lambda: self.stopping.is_set() or (
+                            self.latest_capture is not None and self.latest_capture[0] != captured_at))
+                        if self.stopping.is_set():
+                            return
+                        captured_at, bgr = self.latest_capture
+                    captured = self.devices.detector.detect(bgr) if bgr is not None else None
+                else:
+                    captured = self.devices.frame(self.control.state())
+                    captured_at = getattr(self.devices, "captured_at", None)
                 if captured is None:
                     raise RuntimeError("No camera frame")
                 image, detections = captured
@@ -215,14 +275,21 @@ class Observer:
                     state = self.control.state()
                     now = monotonic()
                     self.frame_times.append(now)
-                    captured_at = getattr(self.devices, "captured_at", None)
                     if captured_at is not None and (previous[pan_key], previous[tilt_key]) != (
                         state[pan_key], state[tilt_key]
                     ):
                         self.command_latencies.append((now - captured_at) * 1000)
                     if state != previous:
                         self.publish("state", state)
-                raw = jpeg_bytes(image)
+                if self.capture_bgr:
+                    with self.capture_ready:
+                        self.overlay = (captured_at, detections, state["track_id"]) if detections else None
+                show_exact = self.detection_frames.viewers > 0
+                raw = jpeg_bytes(image) if detections or show_exact else None
+                if show_exact:
+                    if detections:
+                        self._draw_detections(image, detections, state["track_id"])
+                    self.detection_frames.publish(jpeg_bytes(image) if detections else raw, captured_at or now)
                 if use_pulses and tracked is not None:
                     tracked = tracked[0], state[pan_key], state[tilt_key]
                 events = self.store.record_frame(self.run_id, at, detections, raw, tracked, use_pulses=use_pulses)
@@ -234,13 +301,9 @@ class Observer:
                             continue
                         self.appearances.append(event)
                         self.publish("appearance", event)
-                if detections:
-                    self._draw_detections(image, detections, state["track_id"])
-                    annotated = jpeg_bytes(image)
-                else:
-                    annotated = raw
-                self.frames.publish(annotated)
             except Exception:
+                with self.capture_ready:
+                    self.overlay = None
                 with self.lock:
                     if self.control.state()["mode"] != "camera_error":
                         self.frame_times.clear()

@@ -1,0 +1,37 @@
+{# Text-only Qwen3.5 function calling. Keep the model's native ChatML and XML delimiters. #}
+{%- macro text(content) -%}
+    {%- if content is string %}{{- content }}
+    {%- elif content is iterable %}
+        {%- for part in content %}{{- part.text | default('') }}{%- endfor %}
+    {%- endif %}
+{%- endmacro %}
+{%- if tools or messages[0].role == 'system' %}
+    {{- '<|im_start|>system\n' }}
+    {%- if tools %}
+        {{- '함수 호출 형식:\n<tool_call>\n<function=NAME>\n<parameter=KEY>\nVALUE\n</parameter>\n</function>\n</tool_call>\n<tools>\n' }}
+        {%- for tool in tools %}{{- (tool.function | tojson) + '\n' }}{%- endfor %}
+        {{- '</tools>\n' }}
+    {%- endif %}
+    {%- if messages[0].role == 'system' %}{{- text(messages[0].content) }}{%- endif %}
+    {{- '<|im_end|>\n' }}
+{%- endif %}
+{%- for message in messages %}
+    {%- if message.role == 'user' %}
+        {{- '<|im_start|>user\n' + text(message.content) + '<|im_end|>\n' }}
+    {%- elif message.role == 'assistant' %}
+        {{- '<|im_start|>assistant\n' + text(message.content) }}
+        {%- for call in message.tool_calls | default([]) %}
+            {{- '<tool_call>\n<function=' + call.function.name + '>\n' }}
+            {%- for key, value in call.function.arguments.items() %}
+                {{- '<parameter=' + key + '>\n' }}
+                {{- value if value is string else value | tojson }}
+                {{- '\n</parameter>\n' }}
+            {%- endfor %}
+            {{- '</function>\n</tool_call>' }}
+        {%- endfor %}
+        {{- '<|im_end|>\n' }}
+    {%- elif message.role == 'tool' %}
+        {{- '<|im_start|>user\n<tool_response>\n' + text(message.content) + '\n</tool_response><|im_end|>\n' }}
+    {%- endif %}
+{%- endfor %}
+{%- if add_generation_prompt %}{{- '<|im_start|>assistant\n<think>\n\n</think>\n\n' }}{%- endif %}
