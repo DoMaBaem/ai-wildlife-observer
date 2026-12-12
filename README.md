@@ -1,118 +1,236 @@
-# AI 기반 생태 관측 시스템
+<p align="center">
+  <img src="docs/images/observer.svg" width="100%" alt="AI Wildlife Observer — Raspberry Pi 4에서 YOLO26n과 ByteTrack으로 팬·틸트 카메라를 제어하는 생태 관측 시스템">
+</p>
 
-한성대학교 **모바일&스마트시스템** 미니프로젝트다. Raspberry Pi 4(2 GB)에서 동물의 출현을 기록하고 조사 대상종을 추적한다. 관측 앱, 동물 검출 모델 학습 노트북, 최종 가중치와 평가 결과를 포함한다.
+<p align="center">
+  <strong>카메라에 나타난 동물을 기록하고, 조사자가 지정한 종을 따라 촬영합니다.</strong><br>
+  Raspberry Pi 4 한 대에서 동물 검출부터 카메라 제어, 한국어 관측 기록 조회까지 처리합니다.
+</p>
 
-## 저장소 구조와 제출 파일
+<p align="center">
+  <a href="https://github.com/DoMaBaem/ai-wildlife-observer/actions/workflows/observer-test.yml"><img src="https://github.com/DoMaBaem/ai-wildlife-observer/actions/workflows/observer-test.yml/badge.svg?branch=main" alt="Observer tests"></a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-356B89?logo=python&amp;logoColor=white" alt="Python 3.11 이상">
+  <img src="https://img.shields.io/badge/YOLO26n-NCNN-28745D" alt="YOLO26n NCNN">
+  <img src="https://img.shields.io/badge/Qwen3.5-0.8B-7262A6" alt="Qwen3.5 0.8B">
+  <img src="https://img.shields.io/badge/MQTT-WebSocket-23676B?logo=mqtt&amp;logoColor=white" alt="MQTT over WebSocket">
+</p>
 
-| 경로 | 파일 용도 |
-| --- | --- |
-| [observer/](observer/) | `python -m observer`로 시작하는 통합 앱. `observer/__main__.py`가 장치, MQTT 클라이언트, Flask를 연결한다. |
-| [deploy/pi/](deploy/pi/) | 파이 설치와 실행 명령, 현장 시험 결과, [시연 장치의 실측 보정 JSON](deploy/pi/calibration.measured.json). |
-| [model_development/](model_development/) | `training/`은 학습 노트북, `evaluation/`은 평가 결과, `scripts/`는 NCNN 변환과 시연 사진 준비를 맡는다. `models/`에는 학습된 가중치와 파이에서 불러오는 NCNN 모델이 있다. |
-| [.github/workflows/](.github/workflows/) | GitHub Actions 테스트와 모델 변환 설정. |
+<p align="center">
+  <a href="#관측-화면">관측 화면</a> ·
+  <a href="#빠른-시작">빠른 시작</a> ·
+  <a href="#시스템-구조">시스템 구조</a> ·
+  <a href="#성능과-한계">성능과 한계</a> ·
+  <a href="hardware/pan-tilt-v1/">팬·틸트 STL</a>
+</p>
 
-보고서에 실행 코드를 첨부할 때는 시연에 사용한 Git 커밋과 `observer/`, `deploy/pi/`를 함께 기록한다. 학습을 설명할 때는 `model_development/training/`과 `model_development/evaluation/`을 참고한다. SQLite, 관측 사진, Qwen 모델 캐시는 실행 환경의 `observer-data/`에 저장된다.
+## 관측 화면
 
-## 1차 촬영 버전 실행
+![밥캣에 검출 상자가 표시되고, 오른쪽에는 닭만 조사 대상종으로 등록된 대시보드](docs/images/dashboard.webp)
 
-촬영 장치에서는 저장소 루트에서 다음 명령을 사용한다. 시작하면 팬·틸트가 보정 원점으로 이동한다.
+**밥캣을 찾았는데 왜 카메라는 대기할까요?** 이 화면에서는 닭만 조사 대상종으로 등록했습니다. 밥캣의 출현 시각과 사진은 저장하지만 카메라는 닭이 나타날 때까지 기다립니다.
+
+관측 에이전트에 `밥캣을 조사 대상종에 등록해줘`라고 입력하면 추적 대상에 밥캣이 추가됩니다. 자동 추적을 켠 상태에서 밥캣이 움직이면 두 서보가 카메라를 좌우로 돌리고 위아래로 조절합니다.
+
+| 정면에서 관측 | 오른쪽으로 이동한 대상을 추적 |
+| :---: | :---: |
+| ![장치 정면에 밥캣 사진을 띄운 태블릿을 둔 모습](docs/images/pan-start.webp) | ![태블릿을 오른쪽으로 옮기자 팬이 회전한 모습](docs/images/pan-follow.webp) |
+
+*실내에서 태블릿에 띄운 동물 사진을 움직여 카메라의 반응을 확인했습니다.*
+
+![온도, 습도, 상대 밝기를 실시간으로 보여 주는 대시보드 그래프](docs/images/telemetry.webp)
+
+- **환경 센서** · 온도, 습도, 상대 밝기를 실시간 또는 일·주·월 단위로 확인합니다.
+- **관측 기록** · 날짜와 종으로 검색하고, 첫 출현 사진과 최초·마지막 관측 시각, 자동 추적 여부를 확인합니다.
+- **카메라 제어** · 웹과 본체 버튼으로 자동 추적을 전환합니다. 웹에서는 방향을 직접 조절하거나 원위치로 복귀할 수 있습니다.
+
+## 빠른 시작
+
+### PC에서 대시보드 체험
+
+Python 3.11 이상이 필요합니다. `--demo`는 예제 장면과 가상 센서, 모의 에이전트를 사용하므로 카메라나 모델 서버 없이 실행할 수 있습니다.
 
 ```bash
-cd ~/final/ai-wildlife-observer
-./deploy/pi/run-demo.sh
-```
-
-노트북에서 터미널에 출력된 대시보드 주소를 연다. 종료할 때는 같은 폴더에서 `./deploy/pi/run-demo.sh stop`을 실행한다. 실행기는 홈 가상환경 `~/.venv`, 브로커 설정 `~/mos.conf`, 저장소의 실측 서보 보정값을 사용한다. [촬영 버전의 성능 측정과 확인된 제한](deploy/pi/FIELD_RESULTS.md)
-
-## Raspberry Pi에서 최초 설치
-
-파이에서 Codex로 설치와 실기 시연을 이어갈 때는 [실기 인계 문서와 복사용 프롬프트](deploy/pi/CODEX_HANDOFF.md)를 사용한다.
-
-```bash
-git clone --branch pi/field-demo-20261129 https://github.com/DoMaBaem/ai-wildlife-observer.git
+git clone https://github.com/DoMaBaem/ai-wildlife-observer.git
 cd ai-wildlife-observer
-bash deploy/pi/setup.sh
-```
-
-카메라·I²C·SPI와 Mosquitto를 설정하고 `.venv/bin/python -m observer`로 실행한다. 기본 모드는 라즈베리파이 실기이며 `--pi`로 명시할 수도 있다. 노트북 브라우저에서 OV5647 영상, HTU21D·MCP3202 측정값과 관측 기록을 확인한다. 측정한 서보 보정 파일을 지정하면 GPIO13·18 팬·틸트와 본체 버튼 자동 추적을 사용할 수 있다. 로컬 Qwen 서버는 `bash deploy/pi/run-qwen.sh`로 기동한다. [파이 배선·설치, 보정과 실기 검증 방법](deploy/pi/README.md)
-
-## 로컬에서 관측 앱 실행
-
-Python 3.11 이상을 사용한다. 저장소 루트에서 다음을 실행하고 브라우저에서 `http://127.0.0.1:8080`을 연다.
-
-```bash
+python -m venv .venv
+source .venv/bin/activate
 python -m pip install -r observer/requirements.txt
 python -m observer --demo
 ```
 
-- 모의 카메라, 센서, 서보와 함께 Flask 대시보드, SQLite 기록, 조사 대상종 설정, 자동 추적, 가림 뒤 자세 유지, 수동 이동과 원위치 복귀, 센서 이력과 에이전트 함수 호출을 확인할 수 있다.
-- 관측 에이전트에 “Domestic Cat과 Bobcat을 조사 대상종에 추가해 줘”라고 요청한 뒤 자동 추적을 켜면 검출 박스와 추적 ID가 표시된다. 자동 추적을 꺼도 출현 기록을 누적한다. “오늘 Domestic Cat이 몇 번 나왔어?” 또는 “오늘 Domestic Cat이 나왔으면 다음에 나타날 때 알려줘”로 기록 조회와 조건부 출현 표시를 시험할 수 있다.
-- 기본 저장 폴더는 파이 실기의 경우 `observer-data/`, 모의 장치는 `observer-data/demo/`, 파일 영상은 `observer-data/video/`이다. 별도의 측정에는 `--data-dir`로 새 폴더를 지정한다. PC 개발 모드에서는 Chart.js와 브라우저의 Paho MQTT 라이브러리를 CDN에서 읽는다.
+Windows PowerShell에서는 가상환경 활성화 명령을 `.\.venv\Scripts\Activate.ps1`로 바꿉니다.
 
-### 동영상 파일에서 실제 검출·추적
+브라우저에서 [대시보드](http://127.0.0.1:8080/)를 열고 아래 순서로 확인해 보세요. 데모 장면에는 집고양이가 주기적으로 나타납니다.
+
+| 순서 | 조작 | 확인할 결과 |
+| :---: | --- | --- |
+| 1 | `Domestic Cat을 조사 대상종에 추가해 줘` | 조사 대상종 목록에 집고양이 등록 |
+| 2 | **자동 추적** 켜기 | 집고양이가 보일 때 추적 ID 표시 |
+| 3 | `오늘 Domestic Cat이 몇 번 나왔어?` | 오늘의 출현 건수 조회. 기록이 있으면 마지막 관측 시각도 표시 |
+| 4 | **관측 기록**에서 날짜를 선택하고 **보기** 클릭 | 최초 출현 사진 열기 |
+
+<details>
+<summary><strong>동영상 파일에 실제 YOLO26n과 ByteTrack 적용하기</strong></summary>
+
+저장소에 포함된 [NCNN 모델](model_development/models/best_ncnn_model/)을 사용합니다. `example.mp4`를 분석할 영상 경로로 바꾸세요. 센서와 서보는 모의 장치를 사용합니다.
 
 ```bash
 python -m pip install -r observer/requirements-video.txt
 python -m observer --video-file example.mp4 --data-dir observer-data/video
 ```
 
-기본 모델 경로는 `model_development/models/best_ncnn_model`이다. YOLO26n NCNN과 ByteTrack을 동영상 프레임에 적용하며 센서와 서보 출력은 모의 입력으로 유지한다.
+</details>
 
-### MQTT 또는 Qwen 연결
+### Raspberry Pi 4에서 실행
 
-Mosquitto에 TCP 1883과 WebSocket 9001 리스너를 열고 `--mqtt`를 지정하면 Python과 브라우저에서 각각 Paho를 사용한다. 같은 컴퓨터에서 시험할 때는 `mosquitto -c observer/mosquitto.dev.conf`로 브로커를 시작한다.
-
-llama.cpp의 로컬 서버를 chat template 사용 설정으로 실행한 뒤 `--llama-url http://127.0.0.1:8081`을 지정하면 Qwen이 함수를 선택하고 Python이 인자를 검증해 실행한다. 모델 서버 없이 시연할 때는 대시보드에 **모의 에이전트**로 표시된다.
-
-| 용도 | 인터페이스 |
-| --- | --- |
-| 카메라 영상 | `GET /video` · MJPEG |
-| 관측 기록 | `GET /api/observations?date=YYYY-MM-DD&species=Domestic%20Cat` |
-| 센서 이력 | `GET /api/sensors/history` · `period`에 `live`, `day`, `week`, `month` 중 하나 지정 |
-| 자연어 요청 | `POST /api/agent` · `{"message":"오늘 Domestic Cat이 몇 번 나왔어?"}` |
-| MQTT 제어와 상태 | `wildlife/cmd`, `wildlife/state` · QoS 1, 상태만 Retain |
-| MQTT 센서와 출현 | `wildlife/telemetry` · QoS 0, `wildlife/appearance` · QoS 1 |
-
-파이에서 관측 앱과 Qwen을 실행한 뒤 `.venv/bin/python deploy/pi/check_runtime.py`로 카메라 영상, 센서 MQTT와 저장 이력, Qwen의 실제 조회 결과를 검증한다. 검사 결과 JSON에는 추론 요청 중의 가용 RAM, 스왑, 추적 FPS와 서보 명령 지연도 포함된다.
-
-### 테스트
+**처음 설치한다면** 64비트 Raspberry Pi OS에서 저장소를 복제하고 루트에서 아래 명령을 실행합니다. 이후 [배선·통신 설정과 서보 보정 가이드](deploy/pi/README.md)에 따라 카메라, I²C, SPI, PWM과 Mosquitto를 준비합니다.
 
 ```bash
-python -m unittest discover -s observer/tests -v
+bash deploy/pi/setup.sh
 ```
 
-## 검출 성능
+**설정이 끝난 시연 장치**에서는 다음 명령으로 Mosquitto, Qwen, 관측 앱을 순서대로 시작합니다. 터미널에 출력된 주소를 같은 네트워크의 브라우저에서 엽니다.
 
-최종 PyTorch 체크포인트 `model_development/models/best.pt`를 입력 크기 640으로 평가했다. 지표는 21개 클래스의 전체 결과이며 값이 클수록 좋다.
+> [!IMPORTANT]
+> `setup.sh`는 저장소 안에 `.venv`를 만듭니다. [시연 실행기](deploy/pi/run-demo.sh)는 홈의 `~/.venv`와 `~/mos.conf`, 미리 준비한 Qwen GGUF와 `llama-server`를 사용합니다. 실행 시 카메라가 [시연 장치의 보정 원점](deploy/pi/calibration.measured.json)으로 이동하므로 다른 장치에서는 먼저 축별 이동 범위를 확인하세요.
 
-| 데이터 | 이미지 | 정답 박스 | Precision | Recall | mAP@0.50 | mAP@0.50:0.95 |
+```bash
+./deploy/pi/run-demo.sh
+```
+
+종료할 때는 같은 폴더에서 `./deploy/pi/run-demo.sh stop`을 실행합니다. 관측 DB와 사진은 기본적으로 `observer-data/pi-demo/`에 저장됩니다.
+
+## 시스템 구조
+
+```mermaid
+flowchart LR
+    UI["웹 대시보드"]
+    subgraph Pi["Raspberry Pi 4 · 2 GB"]
+        Web["Flask"]
+        Broker["Mosquitto"]
+        App["Python 관측 앱<br/>YOLO26n · ByteTrack · 관측 에이전트"]
+        Web <-->|영상 · 기록 · 자연어 요청| App
+        Broker <-->|MQTT · 1883| App
+        App <-->|함수 선택 · 8081| LLM["Qwen3.5 · llama.cpp"]
+        App <-->|기록 저장 및 조회| DB[("SQLite")]
+    end
+    UI <-->|HTTP · 8080| Web
+    UI <-->|WebSocket · 9001| Broker
+    Devices["카메라 · 센서"] -->|영상 · 측정값| App
+    App -->|PWM| Motors["팬·틸트 서보"]
+```
+
+**Qwen**이 자연어 요청에 맞는 함수를 고르면 **Python**이 인자를 검증하고 조회나 설정 변경을 수행합니다. 카메라의 이동량은 추적 루프가 검출 상자의 중심과 화면 중앙의 차이로 계산합니다.
+
+<details>
+<summary><strong>하드웨어와 BCM GPIO 배선</strong></summary>
+
+| 부품 | 연결 | 역할 |
+| --- | --- | --- |
+| OV5647 | CSI | 640 × 480 영상 수집 |
+| HTU21D | GPIO2, 3 | 온도·습도 측정 |
+| CdS + MCP3202 | GPIO9, 10, 11, 12 | CH0 조도 측정, CS는 GPIO12 |
+| 서보 2개 | GPIO13, 18 | 팬과 틸트의 하드웨어 PWM 제어 |
+| 버튼 | GPIO21 | 자동 추적 전환 |
+| 상태 LED | GPIO6 | 자동 추적을 끄면 점등, 켜면 소등 |
+
+[팬·틸트 설계와 원작자 정보](hardware/pan-tilt-v1/README.md) · [출력용 STL 파일](hardware/pan-tilt-v1/STL/) · [축별 보정값](deploy/pi/calibration.measured.json)
+
+</details>
+
+<details>
+<summary><strong>HTTP API와 MQTT 토픽</strong></summary>
+
+| 인터페이스 | 용도 |
+| --- | --- |
+| `GET /video` | 실시간 MJPEG 영상. `?view=detections`로 분석한 프레임만 확인 |
+| `GET /api/observations?date=YYYY-MM-DD&species=Domestic%20Cat` | 날짜와 종으로 출현 기록 조회 |
+| `GET /api/sensors/history?period=live` | 센서 이력 조회. `live`, `day`, `week`, `month` 지원 |
+| `POST /api/agent` | 한국어 요청 전달. 예시 `{"message":"오늘 Domestic Cat이 몇 번 나왔어?"}` |
+| `GET /api/performance` | 처리 속도, 서보 명령 지연, 메모리 사용 현황 |
+| `wildlife/cmd` → `wildlife/state` | 제어 명령과 적용 상태. QoS 1, 상태만 Retain |
+| `wildlife/telemetry` | 센서 측정값 발행. QoS 0 |
+| `wildlife/appearance` | 출현 표시를 켠 조사 대상종의 새 출현 이벤트. 자동 추적 중에 발행하며 QoS 1 사용 |
+
+Python 앱은 MQTT TCP 1883, 브라우저는 MQTT over WebSocket 9001을 사용합니다. PC에서는 별도 터미널에서 `mosquitto -c observer/mosquitto.dev.conf`를 실행하고 앱에 `--mqtt`를 추가합니다.
+
+Qwen은 [실행 스크립트](deploy/pi/run-qwen.sh)로 준비한 로컬 서버에서 동작합니다. PC에서 서버를 연결하려면 앱 실행 시 `--llama-url http://127.0.0.1:8081`을 추가합니다.
+
+</details>
+
+## 성능과 한계
+
+### 동물 검출
+
+[ENA24-detection](https://lila.science/datasets/ena24detection/)의 동물 21개 클래스로 학습한 [YOLO26n 가중치](model_development/models/best.pt)를 640 × 640 입력으로 평가했습니다.
+
+| 데이터 | 이미지 | 정답 박스 | Precision | Recall | mAP@50 | mAP@50–95 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 검증(VAL) | 885 | 923 | 88.40% | 82.76% | 88.98% | 67.03% |
-| 테스트(TEST) | 879 | 933 | 91.99% | 83.85% | 89.91% | 63.76% |
+| 검증 | 885 | 923 | 88.40% | 82.76% | 88.98% | 67.03% |
+| **테스트** | **879** | **933** | **91.99%** | **83.85%** | **89.91%** | **63.76%** |
 
-[평가 원본 CSV](model_development/evaluation/final_metrics.csv) · [체크포인트 선택 기록](model_development/evaluation/selected_candidate.json)
+[평가 결과 CSV](model_development/evaluation/final_metrics.csv) · [검증 지표 그래프](model_development/evaluation/wildlife_validation_metrics.png) · [손실 곡선](model_development/evaluation/wildlife_loss_curves.png)
 
-## 학습 재현
+### Raspberry Pi 실측
 
-[학습 노트북](model_development/training/ENA24_YOLO26n_T4_Final.ipynb)을 Colab에서 열고 GPU 런타임으로 실행한다. 데이터 준비, 분할, 학습, 검증·테스트 평가를 순서대로 실행할 수 있다. 원래 학습 로그와 결과 그래프가 들어 있다.
+Raspberry Pi 4에서 자동 추적을 끄고 집고양이 출현 횟수를 Qwen에 물었습니다. 영상 전송과 추론을 분리하고, 질문에 필요한 함수만 모델에 전달한 결과입니다.
 
-- [ENA24-detection](https://lila.science/datasets/ena24detection/)의 카메라 트랩 이미지 중 21개 동물 클래스를 사용했다. 같은 촬영 그룹이 여러 분할에 걸치지 않도록 했으며, 목표 분할은 80/10/10이다.
-- COCO 사전학습 YOLO26n을 Tesla T4에서 파인튜닝했다. 최대 120 epoch, 조기 종료 patience 18로 설정했고 64 epoch에서 종료했다.
-- AdamW, 배치 16, 초기 학습률 0.001, cosine 스케줄러를 사용했다. 전체 설정은 [학습 설정표](model_development/evaluation/training_settings.csv)와 [실험 설정](model_development/training/experiment_config.json)에 있다.
+| 측정 항목 | 변경 전 | 변경 후 |
+| --- | ---: | ---: |
+| 응답 대기 중 대시보드 영상 수신 | 0.64 FPS | **11.93 FPS** |
+| 같은 구간의 YOLO 처리 속도 중앙값 | 0.73 FPS | **0.94 FPS** |
+| 질문 전송부터 응답까지 | 74.97초 | **43.04초** |
 
-## NCNN 변환과 이미지 추론
+전후 각 1회 측정했습니다. 화면은 초당 약 12번 갱신되지만 검출 결과는 약 1초마다 갱신됩니다. 빠르게 움직이는 동물은 상자와 실제 위치가 어긋날 수 있습니다.
 
-저장소 루트에서 CPU로 변환한다. 변환 코드는 NCNN 파일을 만들고, 샘플 입력으로 한 번 실행해 클래스 매핑을 확인한다.
+- **인식 범위** · 학습한 21개 클래스만 조사 대상종으로 지정할 수 있습니다.
+- **출현 횟수** · 관측 기록 건수를 셉니다. 같은 개체가 시야에서 사라졌다 돌아오면 별도 기록으로 남을 수 있습니다.
+- **조건부 출현 표시** · [실기 시험](deploy/pi/FIELD_RESULTS.md)에서 기록 조회 후 다음 출현 표시를 설정하는 두 번째 함수 호출은 실패했습니다.
+
+<details>
+<summary><strong>학습 재현과 NCNN 변환</strong></summary>
+
+[Colab 노트북](model_development/training/ENA24_YOLO26n_T4_Final.ipynb)에서 데이터 준비, 분할, 학습, 평가를 차례로 실행합니다. 같은 촬영 그룹을 한 분할에 두고 학습 7,025장, 검증 885장, 테스트 879장을 사용했습니다.
+
+COCO 사전 학습 가중치에서 시작해 Tesla T4로 학습했습니다. AdamW, 배치 16, 초기 학습률 0.001, 코사인 스케줄을 사용했습니다. 최대 120에포크 중 46번째 가중치를 선택했고, 18에포크 동안 검증 성능이 개선되지 않아 64번째에 종료했습니다.
+
+[학습 설정표](model_development/evaluation/training_settings.csv) · [실험 설정](model_development/training/experiment_config.json) · [가중치 선택 기록](model_development/evaluation/selected_candidate.json)
+
+저장소에 배포용 NCNN 모델이 포함되어 있습니다. 다시 변환할 때는 기존 폴더와 겹치지 않는 새 출력 경로를 지정합니다.
 
 ```bash
 python -m pip install -r requirements-export.txt
-python model_development/scripts/export_ncnn.py model_development/models/best.pt
+python model_development/scripts/export_ncnn.py model_development/models/best.pt --output-dir observer-data/export/best_ncnn_model
 ```
 
-내보낸 `model_development/models/best_ncnn_model/` 폴더 전체를 Raspberry Pi 저장소의 같은 경로에 둔다. 해당 폴더의 `.param`, `.bin`, `metadata.yaml`을 함께 둔다. Raspberry Pi에서 Ultralytics와 NCNN을 설치한 환경에서 아래처럼 이미지 한 장을 테스트할 수 있다.
+이미지 한 장을 시험하려면 `observer/requirements-video.txt`를 설치하고 아래 명령에서 파일 경로를 바꿉니다.
 
 ```bash
 yolo predict model=model_development/models/best_ncnn_model source=example.jpg imgsz=640 device=cpu
 ```
 
-[Ultralytics NCNN 내보내기 문서](https://docs.ultralytics.com/integrations/ncnn)
+[Ultralytics NCNN 변환 문서](https://docs.ultralytics.com/integrations/ncnn)
+
+</details>
+
+## 코드 둘러보기
+
+| 경로 | 내용 |
+| --- | --- |
+| [observer/](observer/) | [실행 진입점](observer/__main__.py), [검출·추적](observer/vision.py), [팬·틸트 제어](observer/control.py), [관측 에이전트](observer/agent.py) |
+| [observer/static/](observer/static/) | [대시보드 HTML](observer/templates/dashboard.html)과 연결된 [JavaScript](observer/static/dashboard.js), [센서 이력 처리](observer/static/live-history.mjs) |
+| [deploy/pi/](deploy/pi/) | 설치 및 실행 스크립트, [실기 측정 기록](deploy/pi/FIELD_RESULTS.md), [장치 인계 문서](deploy/pi/CODEX_HANDOFF.md) |
+| [hardware/](hardware/) | 3D 프린팅용 팬·틸트 부품과 치수, 원작자 정보 |
+| [model_development/](model_development/) | YOLO 학습, 성능 평가, 모델 변환 및 배포 가중치 |
+| [observer/tests/](observer/tests/) | [GitHub Actions](.github/workflows/observer-test.yml)에서 실행하는 앱과 대시보드 테스트 |
+
+```bash
+python -m unittest discover -s observer/tests -v
+node --test observer/tests/dashboard.test.mjs
+```
+
+실제 파이에서 앱과 Qwen을 실행한 뒤 [check_runtime.py](deploy/pi/check_runtime.py)로 카메라, 센서, MQTT, SQLite와 자연어 조회를 함께 검사할 수 있습니다.
+
+---
+
+한성대학교 모바일&스마트시스템 미니프로젝트 · **AI 기반 생태 관측 시스템**

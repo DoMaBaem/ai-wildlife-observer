@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="310" viewBox="0 0 1200 310" role="img" aria-labelledby="title desc">
+  <title id="title">AI Wildlife Observer</title>
+  <desc id="desc">Raspberry Pi 4 runs YOLO26n and ByteTrack to steer a pan-tilt camera. A viewfinder frames a deer at dusk.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".18">
+      <stop stop-color="#092826"/><stop offset=".45" stop-color="#103832"/><stop offset=".82" stop-color="#477966"/><stop offset="1" stop-color="#204d44"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffedb2"/><stop offset="1" stop-color="#ffae69"/></linearGradient>
+    <linearGradient id="mist"><stop stop-color="#092826"/><stop offset=".3" stop-color="#0c302c" stop-opacity=".94"/><stop offset=".63" stop-color="#0c302c" stop-opacity="0"/></linearGradient>
+    <clipPath id="frame"><rect width="1200" height="310" rx="22"/></clipPath>
+    <path id="pine" d="M0 0 -4 19 -2 18 -9 33 -5 31 -14 49 -8 46 -19 64 -12 61 -23 81 -13 77 -26 96 -3 90 -3 108 3 108 3 90 26 96 13 77 23 81 12 61 19 64 8 46 14 49 5 31 9 33 2 18 4 19Z"/>
+    <g id="stand"><use xlink:href="#pine" transform="translate(0 32) scale(.68)"/><use xlink:href="#pine" x="26"/><use xlink:href="#pine" transform="translate(50 49) scale(.54)"/><use xlink:href="#pine" transform="translate(66 23) scale(.8)"/><use xlink:href="#pine" transform="translate(94 38) scale(.69)"/></g>
+    <g id="stag">
+      <path d="M25 69 Q3 71 1 59 L10 59 21 50 Q25 44 32 44 Q24 42 20 33 Q32 32 39 40 Q42 32 55 30 Q54 42 43 47 L53 72 Q58 84 70 86 C95 92 111 79 137 90 L148 84 144 95 Q152 108 142 127 L145 140 154 158 152 184 157 190 148 190 146 181 147 159 126 134 119 121 Q95 130 69 121 L61 152 62 181 66 190 56 190 55 183 54 146 50 125 Q40 121 37 108 L31 98 30 89 26 93Z"/>
+      <path d="M123 110 Q125 130 122 143 L108 157 101 184 103 190 94 190 96 182 102 153 109 139 106 118 M67 113 75 119 75 147 88 179 96 185 87 186 81 182 67 149 64 133Z"/>
+      <g fill="none" stroke="#082923" stroke-linecap="round">
+        <path d="M35 49 Q33 35 20 28 Q5 21 2 4 M17 26 Q11 18 14 8 M28 34 Q21 24 25 17 M37 42 Q57 26 57 3 M47 32 Q71 28 78 9 M62 26 Q71 25 83 22 M43 36 Q47 26 42 17" stroke-width="3.6"/>
+        <path d="M33 44 Q15 38 9 32 M54 17 Q52 13 51 7 M71 20 73 5" stroke-width="2.6"/>
+      </g>
+      <circle cx="23" cy="53" r="1.6" fill="#f7ce84"/>
+    </g>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0H1200V310H0z"/>
+    <circle cx="934" cy="154" r="140" fill="#ffebbe" opacity=".055"/>
+    <circle cx="934" cy="154" r="118" fill="#ffebbe" opacity=".08"/>
+    <circle cx="934" cy="154" r="100" fill="url(#sun)"/>
+    <path fill="#7c9e79" d="M505 242 708 148 759 166 819 140 870 169 930 181 1010 133 1068 163 1200 97V310H505Z"/>
+    <path fill="#4c806b" d="M420 170 576 142 739 183 804 171 929 213 1059 157 1146 142 1200 116V310H420Z"/>
+    <g fill="#325f53">
+      <path d="M0 150 384 132 572 176 687 162 809 209 930 227 1061 203 1200 126V310H0Z"/>
+      <use xlink:href="#stand" transform="translate(726 136) scale(.67)"/><use xlink:href="#stand" transform="translate(795 159) scale(.55)"/><use xlink:href="#stand" transform="translate(1014 146) scale(.6)"/>
+    </g>
+    <g fill="#194b41">
+      <use xlink:href="#stand" transform="translate(613 112) scale(1.38)"/><use xlink:href="#stand" transform="translate(752 168) scale(.78)"/>
+      <use xlink:href="#stand" transform="translate(1044 101) scale(1.07)"/><use xlink:href="#stand" transform="translate(1128 44) scale(1.44)"/>
+      <path d="M0 238 421 172 554 235 651 206 841 243 984 247 1077 193 1200 166V310H0Z"/>
+    </g>
+    <g fill="#082923">
+      <use xlink:href="#stand" transform="translate(1137 8) scale(2.23)"/><use xlink:href="#stand" transform="translate(1045 160) scale(.98)"/>
+      <use xlink:href="#stand" transform="translate(672 154) scale(1.52)"/>
+      <use xlink:href="#stag" transform="translate(862 80) scale(.92)"/>
+      <path d="M0 310V256L408 229 701 266 833 255 887 251 966 253 1007 250 1029 254 1118 227 1200 201V310Z"/>
+    </g>
+    <path fill="url(#mist)" d="M0 0H1200V310H0Z"/>
+    <path d="M862 45H823V84 M1006 45H1045V84 M1045 236V275H1006 M862 275H823V236" fill="none" stroke="#ecffdc" stroke-width="3.6"/>
+    <path d="M924 160h20m-10 -10v20" fill="none" stroke="#ecffdc" stroke-width="2"/>
+    <g transform="translate(64 62)" fill="none" stroke="#a0e2b7" stroke-width="2.4">
+      <rect width="32" height="32" rx="10"/><circle cx="16" cy="16" r="8"/><circle cx="16" cy="16" r="2" fill="#ffc678" stroke="none"/>
+    </g>
+    <text x="111" y="85" font-family="monospace" font-size="18" font-weight="bold" letter-spacing="3" fill="#a0e2b7">RASPBERRY PI 4</text>
+    <text x="60" y="177" font-family="Inter, Arial, sans-serif" font-size="66" letter-spacing="-2.6" font-weight="700" fill="#f6f8eb">AI Wildlife Observer</text>
+    <g fill="#cae7d6" font-family="monospace" font-size="21">
+      <text x="65" y="236">YOLO26n</text><text x="222" y="236">ByteTrack</text><text x="404" y="236">Pan &amp; Tilt</text>
+    </g>
+    <path d="M171 229h30l-7 -7m7 7-7 7m159 -7h30l-7 -7m7 7-7 7" stroke="#ffc678" stroke-width="2.2" fill="none"/>
+  </g>
+</svg>
