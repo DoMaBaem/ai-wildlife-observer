@@ -1,12 +1,13 @@
 import {LiveSensorHistory} from "./live-history.mjs";
+import {createSkeletonBox, removeStyles} from "./lib/skullet-0.0.3/index.mjs";
 
 const find = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
 const wsPort = document.body.dataset.mqttPort;
-const species = find("#species");
 const toggle = find("#toggle");
 const commandFeedback = find("#command-feedback");
-const speciesLabels = new Map([...species.options].map((option) => [option.value, option.textContent]));
+const speciesLabels = new Map(all('#records-form select[name="species"] option')
+  .map((option) => [option.value, option.textContent]));
 const timeKst = new Intl.DateTimeFormat("ko-KR", {
   hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Seoul"
 });
@@ -14,12 +15,26 @@ const dateKst = new Intl.DateTimeFormat("sv-SE", {
   year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Seoul"
 });
 const modes = {
-  off: "자동 추적 꺼짐", waiting: "관심종 대기 중", occluded: "대상 일시 가림",
-  tracking: "자동 추적 중", searching: "대상 재탐색 중", camera_error: "카메라 오류"
+  off: "자동 추적 꺼짐", waiting: "조사 대상종 대기 중", occluded: "대상 일시 가림",
+  tracking: "자동 추적 중", searching: "대상 재검출 대기", manual: "카메라 방향 조정 중", camera_error: "카메라 오류"
 };
 const sensorCards = all("[data-sensor]");
 const seriesKeys = sensorCards.map((card) => card.dataset.sensor);
-const live = new LiveSensorHistory(seriesKeys);
+const live = new LiveSensorHistory(seriesKeys, Number(document.body.dataset.liveSensorWindow) || 20);
+const periodLabels = {
+  live: `최근 측정 ${live.limit}회 · 지수이동평균(EMA)`,
+  day: "최근 30일 · 일평균과 최저–최고 범위",
+  week: "최근 12주 · 주평균과 최저–최고 범위",
+  month: "최근 12개월 · 월평균과 최저–최고 범위"
+};
+for (const card of sensorCards) {
+  const value = card.querySelector("[data-value]");
+  value.setAttribute("aria-busy", "true");
+  value.setAttribute("aria-label", "첫 센서 측정값 수신 대기");
+  const box = createSkeletonBox({width: "2.4em", height: ".7em", radius: 3});
+  box.setAttribute("aria-hidden", "true");
+  value.replaceChildren(box);
+}
 const seenEvents = new Set();
 const charts = new Map();
 let lastState;
@@ -29,7 +44,11 @@ let pending;
 let period = "live";
 let historyRequest = 0;
 let recordRequest = 0;
+let speciesChoices = [];
 const photoDialog = find("#observation-photo");
+find("#camera-view")?.addEventListener("change", (event) => {
+  find("#camera-feed").src = event.target.value;
+});
 
 function formatTime(value) {
   return value ? timeKst.format(new Date(value)) : "–";
@@ -39,7 +58,12 @@ async function request(path, body) {
   const options = body === undefined ? {} : {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
   };
-  const response = await fetch(path, options);
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch (error) {
+    throw new Error("파이의 대시보드 서버에 연결할 수 없어요. 앱이 실행 중인지 확인한 뒤 다시 시도해 주세요.", {cause: error});
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "요청을 처리하지 못했어요.");
   return data;
@@ -47,7 +71,6 @@ async function request(path, body) {
 
 function updateControls() {
   const busy = !connected || !lastState || Boolean(pending);
-  species.disabled = busy;
   for (const element of [toggle, ...all("[data-direction]")]) {
     element.disabled = busy || lastState.motion_ready === false;
   }
@@ -55,20 +78,28 @@ function updateControls() {
 
 function renderState(state) {
   if (!state) return;
+  const targets = state.interest_species ?? (state.target_species ? [state.target_species] : []);
+  if (!lastState || JSON.stringify(targets) !== JSON.stringify(lastState.interest_species ??
+      (lastState.target_species ? [lastState.target_species] : []))) {
+    const items = (targets.length ? targets : ["등록 없음"]).map((name) => {
+      const item = document.createElement("li");
+      item.textContent = speciesLabels.get(name) || name;
+      return item;
+    });
+    find("#target-species").replaceChildren(...items);
+  }
   lastState = state;
-  species.value = state.target_species || "";
   toggle.textContent = state.auto_enabled ? "켜짐" : "꺼짐";
   toggle.setAttribute("aria-pressed", String(state.auto_enabled));
   const badge = find("#mode");
   badge.dataset.mode = state.mode;
   badge.textContent = modes[state.mode] ?? state.mode;
-  find("#angles").textContent = state.motion_ready === false ? "서보 보정 필요" :
-    "팬 " + state.pan_deg + "° · 틸트 " + state.tilt_deg + "°";
-  find("#camera-state").textContent = state.camera_ok
-    ? (state.mode === "tracking" ? "추적 ID " + state.track_id : "영상 수신 중")
-    : "카메라 프레임 대기 중";
+  const cameraState = find("#camera-state");
+  cameraState.textContent = !state.camera_ok ? "카메라 프레임 대기 중"
+    : state.mode === "tracking" ? "추적 ID " + state.track_id : "";
+  cameraState.closest(".camera-footer").hidden = !cameraState.textContent;
   if (pending && pending.id === state.applied_request_id) {
-    finishCommand("적용됐어요.");
+    finishCommand("");
   }
   updateControls();
 }
@@ -78,7 +109,6 @@ function finishCommand(message) {
   pending = undefined;
   commandFeedback.textContent = message;
   updateControls();
-  if (lastState) species.value = lastState.target_species || "";
 }
 
 async function command(action, values) {
@@ -106,8 +136,8 @@ function showAppearance(event) {
   if (seenEvents.has(event.event_id)) return;
   seenEvents.add(event.event_id);
   if (seenEvents.size > 300) seenEvents.delete(seenEvents.values().next().value);
-  find("#appearance").textContent =
-    (speciesLabels.get(event.species) || event.species) + " 출현 · " + formatTime(event.observed_at);
+  const species = speciesLabels.get(event.species) || event.species;
+  find("#appearance").textContent = `최근 조사 대상종 출현 · ${species} · ${formatTime(event.observed_at)}`;
   getRecords();
 }
 
@@ -115,6 +145,7 @@ function connection(status) {
   connected = status;
   const transport = wsPort ? "MQTT" : "로컬";
   find("#connection").textContent = document.body.dataset.device + " · " + transport + (connected ? " 연결" : " 끊김");
+  find("#connection").dataset.connected = String(connected);
   updateControls();
 }
 
@@ -190,6 +221,22 @@ async function primeTelemetry() {
     receiveSamples(history.items);
   } catch {
     find("#sensor-feedback").textContent = "센서 이력을 불러오지 못했어요.";
+  } finally {
+    for (const value of all("[data-value][aria-busy]")) {
+      if (value.firstElementChild) value.textContent = "–";
+      value.removeAttribute("aria-busy");
+      value.removeAttribute("aria-label");
+      removeStyles();
+    }
+    if (period === "live" && !live.rows.length) renderCharts([]);
+  }
+}
+
+function labelTimeAxis(scale) {
+  const ticks = scale.ticks;
+  const limit = scale.chart.width < 275 ? 2 : 4;
+  if (ticks.length > limit) {
+    scale.ticks = Array.from({length: limit}, (_, i) => ticks[Math.round(i * (ticks.length - 1) / (limit - 1))]);
   }
 }
 
@@ -198,28 +245,51 @@ function renderCharts(items) {
     find("#sensor-feedback").textContent = "Chart.js를 불러오지 못했어요.";
     return;
   }
+  const realtime = period === "live";
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
   const entries = live.rows;
-  const labels = period === "live" ? entries.map((row) => formatTime(row.sampled_at))
+  const labels = realtime ? entries.map((row) => formatTime(row.sampled_at))
     : items.map((row) => period === "month" ? row.start.slice(0, 7) : row.start);
   seriesKeys.forEach((key, index) => {
-    const data = period === "live" ? entries.map((sample) => displayValue(key, sample.smoothed[key]))
+    const card = sensorCards[index];
+    const color = getComputedStyle(card).getPropertyValue("--series").trim();
+    const data = realtime ? entries.map((sample) => displayValue(key, sample.smoothed[key]))
       : items.map((row) => displayValue(key, row[key].avg));
-    const metric = {label: period === "live" ? "EMA" : "평균", data, borderColor: "#ac5c2d",
-      borderWidth: 2, pointRadius: 0, tension: 0.12, spanGaps: false};
-    const bounds = (name, label) => ({data: items.map((row) => displayValue(key, row[key][name])),
-      label, borderWidth: 0, pointRadius: 0, spanGaps: false, backgroundColor: "#d9956644"});
-    const datasets = period === "live" ? [metric] : [metric, bounds("min", "최소"),
-      {...bounds("max", "최대"), fill: 1}];
+    const datasets = [{label: realtime ? "EMA" : "평균", data, borderColor: color,
+      backgroundColor: color, borderWidth: 2, pointRadius: realtime ? 1.7 : 3.5,
+      pointHoverRadius: 5, spanGaps: false}];
+    if (!realtime) {
+      datasets.push({type: "bar", label: "최저–최고", order: 1, backgroundColor: color + "42",
+        maxBarThickness: 16, data: items.map((row, i) => {
+          const {min, max} = row[key];
+          return {x: labels[i], y: min == null || max == null ? null : [displayValue(key, min), displayValue(key, max)]};
+        })});
+    }
+    const canvas = card.querySelector("canvas");
+    const count = data.filter((v) => v != null).length;
+    canvas.setAttribute("aria-label", card.querySelector("h3").textContent + " · " + periodLabels[period] + " · 유효 구간 " + count + "개");
+    card.querySelector(".chart-wrap").dataset.empty = String(!count);
     if (charts.has(key)) {
       const chart = charts.get(key);
       chart.data = {labels, datasets};
+      chart.options.scales.x.offset = !realtime;
       chart.update("none");
     } else {
-      const chart = new Chart(sensorCards[index].querySelector("canvas"), {
+      const chart = new Chart(canvas, {
         type: "line", data: {labels, datasets},
-        options: {animation: false, maintainAspectRatio: false, plugins: {legend: {display: false}},
+        options: {animation: false, maintainAspectRatio: false, plugins: {legend: {display: false},
+          tooltip: {callbacks: {label: (ctx) => {
+            const unit = card.querySelector(".value small").textContent;
+            const values = ctx.dataset.type === "bar" ? ctx.raw.y : [ctx.parsed.y];
+            return values ? ctx.dataset.label + "  " + values.map((v) => v.toFixed(2)).join("–") + " " + unit : "";
+          }}}},
           interaction: {mode: "index", intersect: false},
-          scales: {x: {ticks: {maxTicksLimit: 4, maxRotation: 0}}, y: {ticks: {maxTicksLimit: 4}}}}
+          scales: {
+            x: {offset: !realtime, grid: {display: false}, border: {display: false}, afterBuildTicks: labelTimeAxis,
+              ticks: {color: "#58685e", autoSkip: false, maxRotation: 0, font: {size: 10}}},
+            y: {beginAtZero: false, grid: {color: "#dce5dd"}, border: {display: false},
+              ticks: {color: "#58685e", maxTicksLimit: 4, font: {size: 10}}}
+          }}
       });
       charts.set(key, chart);
     }
@@ -307,7 +377,6 @@ function restorePhotoFocus(id) {
 
 photoDialog.addEventListener("close", () => restorePhotoFocus(photoDialog.dataset.photoId));
 
-species.addEventListener("change", () => command("set_target", {species: species.value || null}));
 toggle.addEventListener("click", () => command("set_auto", {enabled: !lastState.auto_enabled}));
 for (const button of all("[data-direction]")) {
   button.addEventListener("click", () => command("move_camera", {direction: button.dataset.direction}));
@@ -315,21 +384,79 @@ for (const button of all("[data-direction]")) {
 for (const button of all("[data-period]")) {
   button.addEventListener("click", () => changePeriod(button.dataset.period));
 }
+
+function followAgentConversation(conversation, update) {
+  const atBottom = conversation.scrollHeight - conversation.clientHeight - conversation.scrollTop < 24;
+  update();
+  if (atBottom) conversation.scrollTop = conversation.scrollHeight;
+}
+
+function revealAgentReply(reply, text, conversation) {
+  const characters = Array.from(text);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || characters.length < 2) {
+    followAgentConversation(conversation, () => { reply.textContent = text; });
+    return Promise.resolve();
+  }
+  const duration = Math.min(1600, characters.length * 28);
+  const started = performance.now();
+  return new Promise((resolve) => {
+    const reveal = (now) => {
+      const shown = Math.min(characters.length, 1 + Math.floor((now - started) * characters.length / duration));
+      followAgentConversation(conversation, () => { reply.textContent = characters.slice(0, shown).join(""); });
+      if (shown === characters.length) resolve();
+      else requestAnimationFrame(reveal);
+    };
+    requestAnimationFrame(reveal);
+  });
+}
+
 find("#agent-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const input = event.currentTarget.elements.message;
-  const button = event.currentTarget.querySelector("button");
-  const answer = find("#answer");
-  find("#prompt").textContent = input.value.trim();
-  find("#prompt").hidden = false;
+  const form = event.currentTarget;
+  const input = form.elements.message;
+  const button = form.querySelector("button");
+  if (button.disabled) return;
+  const conversation = find("#agent-conversation");
+  const announcement = find("#agent-announcement");
+  const choices = find("#species-choices");
+  const message = input.value.trim();
+  if (!message) return;
+  const selected = speciesChoices.find((choice) => [choice.species, choice.label]
+    .some((name) => name?.toLowerCase() === message.toLowerCase()));
+  const requestMessage = selected?.message ?? message;
+  speciesChoices = [];
+  const prompt = document.createElement("p");
+  prompt.className = "prompt-sample";
+  prompt.textContent = message;
+  const answer = document.createElement("p");
+  answer.className = "reply";
   answer.textContent = "요청 처리 중…";
+  choices.replaceChildren();
+  conversation.append(prompt, answer, choices);
+  conversation.scrollTop = conversation.scrollHeight;
+  announcement.textContent = answer.textContent;
+  input.value = "";
   button.disabled = true;
   try {
-    const result = await request("/api/agent", {message: input.value});
-    answer.textContent = result.answer;
-    input.value = "";
+    const result = await request("/api/agent", {message: requestMessage});
+    await revealAgentReply(answer, result.answer, conversation);
+    announcement.textContent = result.answer;
+    speciesChoices = result.species_choices ?? [];
+    const options = speciesChoices.map((choice) => {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.textContent = choice.label;
+      option.addEventListener("click", () => {
+        input.value = choice.message;
+        form.requestSubmit();
+      });
+      return option;
+    });
+    followAgentConversation(conversation, () => choices.replaceChildren(...options));
   } catch (error) {
-    answer.textContent = error.message;
+    followAgentConversation(conversation, () => { answer.textContent = error.message; });
+    announcement.textContent = error.message;
+    if (!input.value) input.value = requestMessage;
   } finally {
     button.disabled = false;
   }

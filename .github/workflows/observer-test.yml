@@ -5,13 +5,13 @@ on:
     paths:
       - 'observer/**'
       - 'deploy/pi/**'
-      - 'scripts/prepare_cat_demo.py'
+      - 'model_development/scripts/prepare_cat_demo.py'
       - '.github/workflows/observer-test.yml'
   pull_request:
     paths:
       - 'observer/**'
       - 'deploy/pi/**'
-      - 'scripts/prepare_cat_demo.py'
+      - 'model_development/scripts/prepare_cat_demo.py'
       - '.github/workflows/observer-test.yml'
 
 concurrency:
@@ -45,6 +45,7 @@ jobs:
           node --test observer/tests/dashboard.test.mjs
           bash -n deploy/pi/setup.sh
           bash -n deploy/pi/run-qwen.sh
+          bash -n deploy/pi/run-demo.sh
 
   vision:
     runs-on: ubuntu-latest
@@ -62,12 +63,11 @@ jobs:
       - name: Run the shipped detector and tracker on two successive frames
         run: |
           python - <<'PY'
-          from pathlib import Path
           import cv2
-          from observer.vision import WildlifeDetector
+          from observer.vision import DEFAULT_MODEL_DIR, WildlifeDetector
 
           frame = cv2.imread("observer/static/demo-scene.jpg")
-          detector = WildlifeDetector(Path("models/best_ncnn_model"))
+          detector = WildlifeDetector(DEFAULT_MODEL_DIR)
           image, first = detector.detect(frame)
           _, second = detector.detect(frame.copy())
           print("Frame size", image.size, "detections", first, second)
@@ -75,7 +75,7 @@ jobs:
           assert {d.track_id for d in first} & {d.track_id for d in second}, "Expected a persistent detection ID"
           PY
       - name: Verify the domestic-cat print fixture with NCNN and ByteTrack
-        run: python -m scripts.prepare_cat_demo --output observer-data/demo-photo
+        run: python -m model_development.scripts.prepare_cat_demo --output observer-data/demo-photo
       - uses: actions/upload-artifact@v4
         with:
           name: domestic-cat-print

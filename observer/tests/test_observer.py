@@ -26,6 +26,36 @@ class StoreTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name))
 
+    def test_existing_tracking_rows_survive_pulse_storage_migration(self):
+        day = (AT + timedelta(hours=9)).date()
+        self.store.record_frame("angle-run", AT, [cat(1)], b"", (1, 90, 80))
+        with self.store.connect() as db:
+            db.execute("ALTER TABLE auto_tracking_details DROP COLUMN pan_us")
+            db.execute("ALTER TABLE auto_tracking_details DROP COLUMN tilt_us")
+
+        self.store = Store(Path(self.directory.name))
+        later = AT + timedelta(seconds=1)
+        self.store.record_frame("pulse-run", later, [cat(2)], b"", (2, 1725, 2375), use_pulses=True)
+        newer, older = self.store.observations(day, CAT)
+        self.assertEqual((older["pan_deg"], older["tilt_deg"], older["pan_us"], older["tilt_us"]),
+                         (90, 80, None, None))
+        self.assertEqual((newer["pan_deg"], newer["tilt_deg"], newer["pan_us"], newer["tilt_us"]),
+                         (None, None, 1725, 2375))
+
+    def test_rejected_event_keeps_photo_and_is_excluded_from_counts(self):
+        self.store.record_frame("demo", AT, [cat(), cat(2)], FIXTURE.read_bytes(), None)
+        day = (AT + timedelta(hours=9)).date()
+        with self.store.connect() as db:
+            db.execute("INSERT INTO rejected_observations SELECT observation_events_id, ? "
+                       "FROM observation_events WHERE track_id = 1", ("lens obscured",))
+        self.store.record_frame("demo", AT + timedelta(seconds=1), [cat()], b"", (1, 90, 90))
+        self.assertEqual([row["track_id"] for row in self.store.observations(day, CAT)], [2])
+        self.assertEqual(self.store.daily_summary(day, CAT)["count"], 1)
+        self.assertTrue((self.store.photos / "demo-1.jpg").is_file())
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM observation_events").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM auto_tracking_details").fetchone()[0], 0)
+
     def test_off_then_on_creates_one_observation_and_one_tracking_row(self):
         self.store.add_sample(AT - timedelta(seconds=20), 25, 61, 1200)
         self.store.add_sample(AT + timedelta(seconds=20), 30, 63, 1400)
@@ -62,7 +92,7 @@ class StoreTest(unittest.TestCase):
 
     def test_conditional_alert_requires_existing_observation(self):
         agent = ObservationAgent(self.store, lambda *_: None)
-        prompt = "2026-08-04 고양이가 나왔으면 다음에 나타날 때 알려줘"
+        prompt = "2026-08-04 Domestic Cat이 나왔으면 다음에 나타날 때 알려줘"
         reply = agent.request(prompt)
         self.assertEqual([call["name"] for call in reply["calls"]], ["get_daily_summary"])
         self.assertEqual(self.store.alerts(), [])
@@ -74,7 +104,43 @@ class StoreTest(unittest.TestCase):
 
 
 class ControlTest(unittest.TestCase):
-    def test_tracking_keeps_id_and_centers_after_loss(self):
+    def test_tracking_switch_gates_appearance_alerts_but_keeps_recording(self):
+        with TemporaryDirectory() as directory:
+            store = Store(Path(directory))
+            devices = DemoDevices(FIXTURE)
+            observer = Observer(store, devices)
+            notices = []
+            observer.publish = lambda topic, event: notices.append(event) if topic == "appearance" else None
+            store.set_alert(CAT, True)
+            store.set_alert(RACCOON, True)
+            observer.agent_set_target(CAT)
+
+            def frame(*detections):
+                def capture(state):
+                    observer.stopping.set()
+                    return devices.scene.copy(), list(detections)
+                devices.frame = capture
+                observer.stopping.clear()
+                observer._camera_loop()
+
+            frame(cat(1))
+            observer.agent_tracking(CAT, True)
+            frame(cat(1))
+            frame(cat(2), Detection(3, RACCOON, 0.9, (0.1, 0.2, 0.3, 0.4)))
+            frame(cat(2))
+            observer.command({"request_id": "off", "action": "set_auto", "enabled": False})
+            frame(cat(4))
+            observer.agent_tracking(CAT, True)
+            frame(cat(4), cat(5))
+            self.assertEqual([e["species"] for e in notices], [CAT, CAT])
+            self.assertEqual(list(observer.appearances), notices)
+            with store.connect() as db:
+                recorded = dict(db.execute("SELECT track_id, observation_events_id FROM observation_events"))
+            self.assertEqual(set(recorded), {1, 2, 3, 4, 5})
+            self.assertEqual([e["event_id"] for e in notices], [recorded[2], recorded[5]])
+
+
+    def test_tracking_keeps_id_and_holds_position_after_loss(self):
         output = DemoDevices(FIXTURE)
         control = TrackingControl(output, TrackingConfig(lost_seconds=1, search_seconds=2))
         self.assertTrue(output.led)
@@ -83,13 +149,14 @@ class ControlTest(unittest.TestCase):
         control.frame(0, [cat(1), cat(2, 0.8)])
         control.frame(0.2, [cat(1, 0.5, 0.76), cat(2, 0.99)])
         self.assertEqual(control.state()["track_id"], 1)
+        position = (control.pan, control.tilt)
         control.frame(0.4, [])
         self.assertEqual(control.state()["mode"], "occluded")
         control.frame(1.4, [])
         self.assertEqual(control.state()["mode"], "searching")
         control.frame(3.4, [])
         self.assertEqual(control.state()["mode"], "waiting")
-        self.assertEqual(control.state()["pan_deg"], 90)
+        self.assertEqual((control.pan, control.tilt), position)
 
     def test_duplicate_mqtt_request_does_not_move_again(self):
         with TemporaryDirectory() as folder:
@@ -100,8 +167,8 @@ class ControlTest(unittest.TestCase):
             self.assertEqual(observer.command(cmd), first)
             self.assertEqual(first["pan_deg"], 96)
             self.assertEqual(first["applied_request_id"], "retry")
-            self.assertFalse(first["auto_enabled"])
-            self.assertTrue(observer.devices.led)
+            self.assertTrue(first["auto_enabled"])
+            self.assertFalse(observer.devices.led)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ from urllib.request import urlopen
 import cv2
 import numpy as np
 
-from observer.vision import WildlifeDetector
+from observer.vision import DEFAULT_MODEL_DIR, WildlifeDetector
 
 
 DATASET = "https://lila.science/datasets/ena24detection/"
@@ -38,7 +38,7 @@ def check_tracking(detector, frame):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("observer-data/demo-photo"))
-    parser.add_argument("--model", type=Path, default=Path("models/best_ncnn_model"))
+    parser.add_argument("--model", type=Path, default=DEFAULT_MODEL_DIR)
     args = parser.parse_args()
     for photo_id in PHOTO_IDS:
         url = f"{IMAGE_BASE}{photo_id}.jpg"

@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import socket
 import sys
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
@@ -125,6 +126,19 @@ def run(args, report):
     history = get_json(base + "/api/sensors/history?period=live")
     require(report["telemetry"] in history["items"], "MQTT sample missing from saved sensor history")
 
+    if args.before_qwen:
+        # A loaded or loading model would contaminate the no-Qwen baseline.
+        try:
+            probe = socket.create_connection(("127.0.0.1", args.llama_port), timeout=2)
+        except ConnectionRefusedError:
+            pass
+        else:
+            probe.close()
+            raise ValueError("The llama.cpp port is already listening")
+        report["performance_before_qwen"] = get_json(base + "/api/performance")
+        require((report["performance_before_qwen"]["tracking_fps"] or 0) > 0, "No current camera FPS")
+        return
+
     props = get_json(f"http://127.0.0.1:{args.llama_port}/props")
     model = Path(props.get("model_path") or "").name
     require(model == "Qwen3.5-0.8B-Q4_K_M.gguf", f"Unexpected llama.cpp model: {model!r}")
@@ -137,7 +151,7 @@ def run(args, report):
     species = "Domestic Cat"
     query = urlencode({"date": date, "species": species})
     expected = len(get_json(base + "/api/observations?" + query)["items"])
-    prompt = f"{date} 집고양이 출현 횟수를 조회해 줘."
+    prompt = f"{date} {species} 출현 횟수를 조회해 줘."
     samples = report["performance_during_request"] = []
     with ThreadPoolExecutor(max_workers=1) as pool:
         response = pool.submit(get_json, base + "/api/agent", message=prompt, timeout=args.agent_timeout)
@@ -161,6 +175,7 @@ def main():
     parser.add_argument("--http-port", type=int, default=8080)
     parser.add_argument("--ws-port", type=int, default=9001)
     parser.add_argument("--llama-port", type=int, default=8081)
+    parser.add_argument("--before-qwen", action="store_true", help="Check devices and save the unloaded baseline")
     parser.add_argument("--device-timeout", type=int, default=45, metavar="SECONDS")
     parser.add_argument("--agent-timeout", type=int, default=360, metavar="SECONDS")
     args = parser.parse_args()

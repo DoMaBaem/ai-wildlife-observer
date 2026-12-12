@@ -12,9 +12,13 @@ SPECIES = {
     "Striped Skunk": "줄무늬스컹크", "Red Fox": "붉은여우",
     "Eastern Fox Squirrel": "동부여우다람쥐", "Northern Raccoon": "라쿤",
     "Grey Fox": "회색여우", "Horse": "말", "Dog": "개", "American Crow": "미국까마귀",
-    "Chicken": "닭", "Domestic Cat": "고양이", "Coyote": "코요테",
+    "Chicken": "닭", "Domestic Cat": "집고양이", "Coyote": "코요테",
     "Bobcat": "밥캣", "American Black Bear": "아메리카흑곰",
 }
+
+
+def species_label(species: str) -> str:
+    return f"{SPECIES[species]} ({species})"
 
 
 def timestamp(at: datetime) -> str:

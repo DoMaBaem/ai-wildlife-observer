@@ -1,0 +1,13 @@
+{
+  "mode": "pulse",
+  "pan": {
+    "negative_us": 2100,
+    "home_us": 1725,
+    "positive_us": 1350
+  },
+  "tilt": {
+    "negative_us": 2375,
+    "home_us": 2375,
+    "positive_us": 2100
+  }
+}

@@ -6,6 +6,9 @@ import sqlite3
 from .domain import Detection, KST, timestamp
 
 
+LIVE_SENSOR_WINDOW = 40
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sensor_readings (
     sensor_readings_id INTEGER PRIMARY KEY,
@@ -31,12 +34,28 @@ CREATE TABLE IF NOT EXISTS auto_tracking_details (
     observation_events_id INTEGER NOT NULL UNIQUE REFERENCES observation_events ON DELETE CASCADE,
     first_tracked_at TEXT NOT NULL,
     pan_deg REAL,
-    tilt_deg REAL
+    tilt_deg REAL,
+    pan_us INTEGER,
+    tilt_us INTEGER
 );
 CREATE INDEX IF NOT EXISTS sensor_time ON sensor_readings (measured_at);
 CREATE INDEX IF NOT EXISTS observation_time ON observation_events (first_seen_at);
 CREATE INDEX IF NOT EXISTS observation_species_time ON observation_events (species, first_seen_at);
 CREATE TABLE IF NOT EXISTS alert_rules (species TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS interest_species (
+    position INTEGER PRIMARY KEY,
+    species TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS rejected_observations (
+    observation_events_id INTEGER PRIMARY KEY REFERENCES observation_events ON DELETE CASCADE,
+    reason TEXT NOT NULL
+);
+CREATE VIEW IF NOT EXISTS accepted_observations AS
+    SELECT e.* FROM observation_events AS e
+    WHERE NOT EXISTS (
+        SELECT 1 FROM rejected_observations AS r
+        WHERE r.observation_events_id = e.observation_events_id
+    );
 """
 
 
@@ -58,6 +77,12 @@ class Store:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode = WAL")
             db.executescript(SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(auto_tracking_details)")}
+            if "pan_us" not in columns:
+                db.execute("ALTER TABLE auto_tracking_details ADD COLUMN pan_us INTEGER")
+            if "tilt_us" not in columns:
+                db.execute("ALTER TABLE auto_tracking_details ADD COLUMN tilt_us INTEGER")
 
     @contextmanager
     def connect(self):
@@ -77,7 +102,7 @@ class Store:
                 "VALUES (?, ?, ?, ?)", (timestamp(at), temperature, humidity, light),
             )
 
-    def latest_samples(self, limit=20):
+    def latest_samples(self, limit=LIVE_SENSOR_WINDOW):
         with self.connect() as db:
             rows = db.execute(
                 "SELECT measured_at AS sampled_at, temperature_c, humidity_pct, light_raw AS light_adc "
@@ -86,7 +111,7 @@ class Store:
         return [dict(row) for row in reversed(rows)]
 
     def record_frame(self, run_id: str, at: datetime, detections: list[Detection],
-                     jpeg: bytes, tracked: tuple[int, float, float] | None):
+                     jpeg: bytes, tracked: tuple[int, float, float] | None, *, use_pulses=False):
         seen = timestamp(at)
         new_events = []
         if not detections:
@@ -96,10 +121,15 @@ class Store:
             with self.connect() as db:
                 for detection in detections:
                     event = db.execute(
-                        "SELECT observation_events_id FROM observation_events WHERE run_id = ? AND track_id = ?",
+                        """SELECT e.observation_events_id, r.reason AS rejected
+                           FROM observation_events AS e
+                           LEFT JOIN rejected_observations AS r USING (observation_events_id)
+                           WHERE e.run_id = ? AND e.track_id = ?""",
                         (run_id, detection.track_id),
                     ).fetchone()
                     if event:
+                        if event["rejected"] is not None:
+                            continue
                         event_id = event["observation_events_id"]
                         db.execute(
                             "UPDATE observation_events SET last_seen_at = ?, confidence = ? "
@@ -127,12 +157,16 @@ class Store:
                                 "image_url": f"/observations/images/{filename}" if filename else None,
                             })
                     if tracked is not None and tracked[0] == detection.track_id:
+                        pan, tilt = tracked[1:]
+                        positions = (None, None, pan, tilt) if use_pulses else (pan, tilt, None, None)
                         db.execute(
                             """INSERT INTO auto_tracking_details
-                               (observation_events_id, first_tracked_at, pan_deg, tilt_deg) VALUES (?, ?, ?, ?)
+                               (observation_events_id, first_tracked_at, pan_deg, tilt_deg, pan_us, tilt_us)
+                               VALUES (?, ?, ?, ?, ?, ?)
                                ON CONFLICT(observation_events_id) DO UPDATE
-                               SET pan_deg = excluded.pan_deg, tilt_deg = excluded.tilt_deg""",
-                            (event_id, seen, tracked[1], tracked[2]),
+                               SET pan_deg = excluded.pan_deg, tilt_deg = excluded.tilt_deg,
+                                   pan_us = excluded.pan_us, tilt_us = excluded.tilt_us""",
+                            (event_id, seen, *positions),
                         )
         except (OSError, sqlite3.Error):
             for path in written:
@@ -147,6 +181,15 @@ class Store:
             else:
                 db.execute("DELETE FROM alert_rules WHERE species = ?", (species,))
 
+    def interest_species(self):
+        with self.connect() as db:
+            return tuple(row["species"] for row in db.execute("SELECT species FROM interest_species ORDER BY position"))
+
+    def save_interest_species(self, species):
+        with self.connect() as db:
+            db.execute("DELETE FROM interest_species")
+            db.executemany("INSERT INTO interest_species VALUES (?, ?)", enumerate(species))
+
     def alerts(self):
         with self.connect() as db:
             return [row["species"] for row in db.execute("SELECT species FROM alert_rules ORDER BY species")]
@@ -155,8 +198,8 @@ class Store:
         with self.connect() as db:
             rows = db.execute(
                 """SELECT e.*, s.temperature_c, s.humidity_pct, s.light_raw,
-                          a.first_tracked_at, a.pan_deg, a.tilt_deg
-                   FROM observation_events AS e
+                          a.first_tracked_at, a.pan_deg, a.tilt_deg, a.pan_us, a.tilt_us
+                   FROM accepted_observations AS e
                    LEFT JOIN sensor_readings AS s USING (sensor_readings_id)
                    LEFT JOIN auto_tracking_details AS a USING (observation_events_id)
                    WHERE e.first_seen_at >= :start AND e.first_seen_at < :end
@@ -170,7 +213,7 @@ class Store:
         with self.connect() as db:
             row = db.execute(
                 """SELECT COUNT(*) AS count, MAX(last_seen_at) AS last_seen_at
-                   FROM observation_events WHERE first_seen_at >= :start AND first_seen_at < :end
+                   FROM accepted_observations WHERE first_seen_at >= :start AND first_seen_at < :end
                    AND (:species IS NULL OR species = :species)""",
                 {"start": _midnight(day), "end": _midnight(day + timedelta(days=1)), "species": species},
             ).fetchone()

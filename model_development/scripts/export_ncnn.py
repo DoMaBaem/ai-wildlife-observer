@@ -1,7 +1,21 @@
 import argparse
+from json import dumps
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
+
+
+def make_example_portable(export_dir: Path) -> None:
+    example = export_dir / "model_ncnn.py"
+    if not example.is_file():
+        return
+    source = example.read_text(encoding="utf-8")
+    updated = source
+    for name in ("model.ncnn.param", "model.ncnn.bin"):
+        absolute = dumps(str((export_dir / name).resolve()), ensure_ascii=False)
+        updated = updated.replace(absolute, f"str(Path(__file__).resolve().with_name({name!r}))")
+    if updated != source:
+        example.write_text("from pathlib import Path\n\n" + updated, encoding="utf-8")
 
 
 def main() -> None:
@@ -45,6 +59,7 @@ def main() -> None:
         if len(result) != 1 or result[0].names != expected_names:
             raise RuntimeError("NCNN output did not preserve the checkpoint's class mapping.")
 
+        make_example_portable(export_dir)
         export_dir.rename(output)
 
     print(f"NCNN export verified: {output}")

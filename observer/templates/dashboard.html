@@ -12,7 +12,8 @@
   {% endif %}
   <script type="module" src="{{ url_for('static', filename='dashboard.js') }}"></script>
 </head>
-<body data-mqtt-port="{{ mqtt_ws_port or '' }}" data-device="{{ '라즈베리파이' if pi else '개발 모드' }}">
+<body data-mqtt-port="{{ mqtt_ws_port or '' }}" data-device="{{ '라즈베리파이' if pi else '개발 모드' }}"
+      data-live-sensor-window="{{ live_sensor_window }}">
 <header class="masthead">
   <div class="wrap">
     <a class="brand" href="#live"><span class="brand-mark" aria-hidden="true"><span></span></span>생태 관측 시스템</a>
@@ -31,24 +32,32 @@
   </div>
   <div class="stage">
     <section class="camera" aria-labelledby="camera-title">
-      <div class="camera-head"><h2 id="camera-title">카메라 피드</h2><span>{{ camera_label }}</span></div>
-      <figure class="frame"><img src="{{ url_for('video') }}" alt="관측 카메라 영상"></figure>
-      <div class="camera-footer"><span id="camera-state">프레임 대기 중</span><span class="mono" id="angles"></span></div>
+      <div class="camera-head">
+        <h2 id="camera-title">{{ camera_label if pi else "YOLO 검출 결과" }}</h2>
+        {% if pi %}
+        <select id="camera-view" aria-label="카메라 영상 표시 모드">
+          <option value="{{ url_for('video') }}">실시간 영상 · 최근 YOLO 검출</option>
+          <option value="{{ url_for('video', view='detections') }}" {% if exact_view %}selected{% endif %}>YOLO가 분석한 프레임</option>
+        </select>
+        {% else %}<small>{{ camera_label }}</small>{% endif %}
+      </div>
+      <figure class="frame"><img id="camera-feed" src="{{ url_for('video', view='detections') if exact_view else url_for('video') }}" alt="{{ camera_label }} 동물 검출 영상" fetchpriority="high"></figure>
+      <div class="camera-footer">
+        <span id="camera-state">프레임 대기 중</span>
+      </div>
     </section>
     <aside class="console">
       <section class="controls" aria-labelledby="control-title">
         <h2 id="control-title">추적 제어</h2>
-        <label class="control-line">관심종
-          <select class="select" id="species" disabled>
-            <option value="">선택 없음</option>
-            {% for name, label in species.items() %}<option value="{{ name }}">{{ label }}</option>{% endfor %}
-          </select>
-        </label>
+        <div class="control-line interest-species">
+          <span>조사 대상종</span><ul id="target-species" aria-label="등록된 조사 대상종"><li>등록 없음</li></ul>
+        </div>
         <div class="control-line"><span>자동 추적</span><button class="toggle" id="toggle" type="button" aria-label="자동 추적" aria-pressed="false" disabled>꺼짐</button></div>
         <p class="manual-label">카메라 방향</p>
         <div class="direction">
           <button type="button" aria-label="왼쪽으로 이동" data-direction="left" disabled>←</button>
           <button type="button" aria-label="위로 이동" data-direction="up" disabled>↑</button>
+          <button type="button" data-direction="home" title="팬·틸트를 보정 원점으로 이동" disabled>원위치</button>
           <button type="button" aria-label="아래로 이동" data-direction="down" disabled>↓</button>
           <button type="button" aria-label="오른쪽으로 이동" data-direction="right" disabled>→</button>
         </div>
@@ -57,12 +66,13 @@
       </section>
       <section class="agent" aria-labelledby="agent-title">
         <header><span class="agent-mark" aria-hidden="true"></span><h2 id="agent-title">관측 에이전트</h2><span class="provider">{{ agent_provider }}</span></header>
-        <div class="conversation">
-          <p class="prompt-sample" id="prompt" hidden></p>
-          <p class="reply" id="answer" role="status">동물 추적, 관측 기록 조회, 출현 알림을 요청할 수 있어요.</p>
+        <div class="conversation" id="agent-conversation" aria-label="관측 에이전트 대화" tabindex="0">
+          <p class="reply">조사 대상종 추가·제거, 자동 추적, 관측 기록 조회를 요청할 수 있어요.</p>
+          <div id="species-choices" class="species-choices"></div>
         </div>
+        <div class="agent-announcement" id="agent-announcement" role="status"></div>
         <form id="agent-form">
-          <input name="message" aria-label="자연어 요청" placeholder="오늘 고양이 몇 번 나왔어?" maxlength="500" required>
+          <input name="message" aria-label="자연어 요청" placeholder="Domestic Cat과 Bobcat을 조사 대상종에 추가해 줘" maxlength="500" required>
           <button class="send" type="submit">보내기</button>
         </form>
       </section>

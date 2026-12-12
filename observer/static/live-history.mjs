@@ -1,5 +1,7 @@
+const EMA_ALPHA = 0.15;
+
 export class LiveSensorHistory {
-  constructor(keys, limit = 20) {
+  constructor(keys, limit) {
     this.keys = keys;
     this.limit = limit;
     this.rows = [];
@@ -25,7 +27,7 @@ export class LiveSensorHistory {
       const smoothed = {};
       for (const key of this.keys) {
         const value = row[key];
-        if (value != null) ema[key] = ema[key] == null ? value : 0.25 * value + 0.75 * ema[key];
+        if (value != null) ema[key] = ema[key] == null ? value : EMA_ALPHA * value + (1 - EMA_ALPHA) * ema[key];
         smoothed[key] = value == null ? null : ema[key];
       }
       if (index === keepFrom - 1) {

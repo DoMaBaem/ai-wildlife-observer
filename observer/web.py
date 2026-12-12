@@ -2,13 +2,17 @@ from flask import Flask, Response, jsonify, render_template, request, send_from_
 from time import monotonic
 
 from .agent import AgentUnavailable, ObservationAgent, parse_day
-from .domain import KST, SPECIES, utc_now
+from .domain import KST, SPECIES, species_label, utc_now
+from .store import LIVE_SENSOR_WINDOW
 
 
 def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모의 입력", pi=False):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024
-    agent = ObservationAgent(observer.store, observer.agent_tracking, llama_url)
+    agent = ObservationAgent(observer.store, observer.agent_tracking, llama_url,
+                             set_target=observer.agent_set_target,
+                             remove_interest_species=observer.agent_remove_interest_species,
+                             update_interest_species=observer.agent_update_interest_species)
 
     @app.errorhandler(ValueError)
     def invalid_input(error):
@@ -20,8 +24,11 @@ def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모
 
     @app.get("/")
     def dashboard():
-        return render_template("dashboard.html", species=SPECIES, mqtt_ws_port=mqtt_ws_port,
+        labels = {name: species_label(name) for name in SPECIES}
+        return render_template("dashboard.html", species=labels, mqtt_ws_port=mqtt_ws_port,
+                               live_sensor_window=LIVE_SENSOR_WINDOW,
                                camera_label=camera_label, pi=pi,
+                               exact_view=pi and request.args.get("view") == "detections",
                                agent_provider="Qwen" if llama_url else "모의 에이전트")
 
     @app.get("/api/performance")
@@ -30,7 +37,8 @@ def create_app(observer, *, mqtt_ws_port=None, llama_url=None, camera_label="모
 
     @app.get("/video")
     def video():
-        return Response(observer.frames.stream(), content_type="multipart/x-mixed-replace; boundary=frame",
+        frames = observer.detection_frames if request.args.get("view") == "detections" else observer.frames
+        return Response(frames.stream(), content_type="multipart/x-mixed-replace; boundary=frame",
                         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @app.get("/observations/images/<filename>")

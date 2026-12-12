@@ -5,8 +5,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'models/best.pt'
-      - 'scripts/export_ncnn.py'
+      - 'model_development/models/best.pt'
+      - 'model_development/scripts/export_ncnn.py'
       - 'requirements-export.txt'
       - '.github/workflows/export-ncnn.yml'
 
@@ -31,14 +31,15 @@ jobs:
           python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r requirements-export.txt
       - name: Export and load-test the model
-        run: python scripts/export_ncnn.py models/best.pt --output-dir "$RUNNER_TEMP/best_ncnn_model"
+        run: python model_development/scripts/export_ncnn.py model_development/models/best.pt --output-dir "$RUNNER_TEMP/best_ncnn_model"
       - name: Commit verified model files
         run: |
-          mkdir -p models/best_ncnn_model
-          rsync -a --delete "$RUNNER_TEMP/best_ncnn_model/" models/best_ncnn_model/
+          model_dir=model_development/models/best_ncnn_model
+          mkdir -p "$model_dir"
+          rsync -a --delete "$RUNNER_TEMP/best_ncnn_model/" "$model_dir/"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add models/best_ncnn_model
+          git add -- "$model_dir"
           if ! git diff --cached --quiet; then
             git commit -m "Add verified NCNN export"
             git push
