@@ -102,23 +102,13 @@ bash deploy/pi/setup.sh
 
 ## 시스템 구조
 
-```mermaid
-flowchart LR
-    UI["웹 대시보드"]
-    subgraph Pi["Raspberry Pi 4 · 2 GB"]
-        Web["Flask"]
-        Broker["Mosquitto"]
-        App["Python 관측 앱<br/>YOLO26n · ByteTrack · 관측 에이전트"]
-        Web <-->|영상 · 기록 · 자연어 요청| App
-        Broker <-->|MQTT · 1883| App
-        App <-->|함수 선택 · 8081| LLM["Qwen3.5 · llama.cpp"]
-        App <-->|기록 저장 및 조회| DB[("SQLite")]
-    end
-    UI <-->|HTTP · 8080| Web
-    UI <-->|WebSocket · 9001| Broker
-    Devices["카메라 · 센서"] -->|영상 · 측정값| App
-    App -->|PWM| Motors["팬·틸트 서보"]
-```
+<p align="center">
+  <img src="docs/images/system-architecture.png" alt="웹 브라우저와 라즈베리 파이의 연결 구조. 브라우저는 HTTP 8080으로 Python 통합 앱에, MQTT WebSocket 9001로 Mosquitto에 연결합니다. 앱은 MQTT 1883으로 브로커와, 로컬 HTTP 8081로 Qwen3.5-0.8B와 통신하며 SQLite와 외부 입출력 장치를 사용합니다.">
+</p>
+
+<p align="center">
+  <img src="docs/images/python-app-flow.png" alt="Python 통합 앱 내부 흐름. YOLO26n이 동물을 검출하고 ByteTrack이 추적한 위치와 ID를 팬·틸트 제어에 전달합니다. Flask 웹 서버는 관측 기록을 조회하고 관측 에이전트를 통해 자동 추적을 설정합니다.">
+</p>
 
 **Qwen**이 자연어 요청에 맞는 함수를 고르면 **Python**이 인자를 검증하고 조회나 설정 변경을 수행합니다. 카메라의 이동량은 추적 루프가 검출 상자의 중심과 화면 중앙의 차이로 계산합니다.
 
